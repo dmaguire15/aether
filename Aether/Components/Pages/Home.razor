@@ -1,21 +1,10 @@
 @page "/"
-@rendermode InteractiveServer
 
 <PageTitle>Aether</PageTitle>
 
 <main class="landing">
     <h1>Aether</h1>
     <p>Your all-in-one task manager.</p>
-    <p>I eat @breakfastFood for breakfast.</p>
-    <button @onclick="ToggleBreakfast">Change breakfast</button>
-    <p class="tagline">More coming soon.</p>
+    <a class="enter-button" href="/tasks">Enter</a>
+    <p class="user-id">User ID: @CurrentUser.UserId</p>
 </main>
-
-@code {
-    private string breakfastFood = "breakfast";
-
-    private void ToggleBreakfast()
-    {
-        breakfastFood = breakfastFood == "breakfast" ? "eggs" : "breakfast";
-    }
-}

@@ -1,0 +1,89 @@
+@* Jira-style task detail: click a field to edit it, save (✓) or discard (✕) below.
+   The modal never talks to the database — every change is raised to the parent
+   page through an EventCallback, and the parent persists + refreshes. *@
+
+<Modal OnClose="OnClose">
+    <div class="detail-toolbar">
+        <CompletionCircle IsComplete="Task.IsComplete" Toggled="ToggleRequested" />
+        <button class="icon-button danger" title="Delete task" @onclick="DeleteRequested">🗑</button>
+    </div>
+
+    @if (editingField == Field.Title)
+    {
+        <input class="edit-input title-input" @bind="editValue" @bind:event="oninput" />
+        <div class="edit-actions">
+            <button class="icon-button" title="Save" disabled="@string.IsNullOrWhiteSpace(editValue)" @onclick="SaveEditAsync">✓</button>
+            <button class="icon-button" title="Discard changes" @onclick="CancelEdit">✕</button>
+        </div>
+    }
+    else
+    {
+        <h2 class="detail-title editable" title="Click to edit" @onclick="() => BeginEdit(Field.Title)">@Task.Title</h2>
+    }
+
+    @if (editingField == Field.Description)
+    {
+        <textarea class="edit-input" rows="6" @bind="editValue" @bind:event="oninput"></textarea>
+        <div class="edit-actions">
+            <button class="icon-button" title="Save" @onclick="SaveEditAsync">✓</button>
+            <button class="icon-button" title="Discard changes" @onclick="CancelEdit">✕</button>
+        </div>
+    }
+    else
+    {
+        <p class="detail-description editable @(HasDescription ? "" : "placeholder")"
+           title="Click to edit"
+           @onclick="() => BeginEdit(Field.Description)">
+            @(HasDescription ? Task.Description : "Add a description…")
+        </p>
+    }
+
+    <p class="detail-meta">
+        Created @Task.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")
+        @if (Task.CompletedAtUtc is DateTime completed)
+        {
+            <span> · Completed @completed.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</span>
+        }
+    </p>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> TitleSaved { get; set; }
+    [Parameter] public EventCallback<string> DescriptionSaved { get; set; }
+    [Parameter] public EventCallback ToggleRequested { get; set; }
+    [Parameter] public EventCallback DeleteRequested { get; set; }
+
+    private enum Field { None, Title, Description }
+
+    private Field editingField = Field.None;
+    private string editValue = "";
+
+    private bool HasDescription => !string.IsNullOrWhiteSpace(Task.Description);
+
+    private void BeginEdit(Field field)
+    {
+        editingField = field;
+        editValue = field == Field.Title ? Task.Title : Task.Description;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        var value = editValue.Trim();
+
+        if (editingField == Field.Title)
+        {
+            if (value.Length == 0) return; // a task must keep a title
+            await TitleSaved.InvokeAsync(value);
+        }
+        else
+        {
+            await DescriptionSaved.InvokeAsync(value);
+        }
+
+        editingField = Field.None;
+    }
+
+    private void CancelEdit() => editingField = Field.None;
+}

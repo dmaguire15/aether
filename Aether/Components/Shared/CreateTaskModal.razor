@@ -1,0 +1,44 @@
+<Modal OnClose="OnClose">
+    <h2 class="modal-title">Create new task</h2>
+
+    <EditForm Model="form" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
+
+        <label for="new-task-title">Title</label>
+        <InputText id="new-task-title" @ref="titleInput" @bind-Value="form.Title" />
+        <ValidationMessage For="() => form.Title" />
+
+        <label for="new-task-description">Description</label>
+        <InputTextArea id="new-task-description" rows="5" @bind-Value="form.Description" />
+
+        <div class="form-actions">
+            <button type="submit" class="primary-button">Create Task</button>
+        </div>
+    </EditForm>
+</Modal>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<(string Title, string Description)> OnCreate { get; set; }
+
+    private readonly FormModel form = new();
+    private InputText? titleInput;
+
+    private Task SubmitAsync() => OnCreate.InvokeAsync((form.Title.Trim(), form.Description.Trim()));
+
+    // Put the cursor in the title field as soon as the modal appears.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && titleInput?.Element is ElementReference title)
+            await title.FocusAsync();
+    }
+
+    private sealed class FormModel
+    {
+        [Required(ErrorMessage = "A title is required.")]
+        [MaxLength(200, ErrorMessage = "Titles are limited to 200 characters.")]
+        public string Title { get; set; } = "";
+
+        public string Description { get; set; } = "";
+    }
+}
