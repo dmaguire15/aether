@@ -1,0 +1,18 @@
+@* Round complete/incomplete toggle, used in list rows and the detail modal.
+   stopPropagation keeps a click here from also opening the row's detail modal. *@
+
+<button type="button"
+        class="completion-circle @(IsComplete ? "done" : "")"
+        title="@(IsComplete ? "Mark incomplete" : "Mark complete")"
+        @onclick="Toggled"
+        @onclick:stopPropagation="true">
+    @if (IsComplete)
+    {
+        <span class="check">✓</span>
+    }
+</button>
+
+@code {
+    [Parameter] public bool IsComplete { get; set; }
+    [Parameter] public EventCallback Toggled { get; set; }
+}

@@ -1,0 +1,86 @@
+.detail-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+    /* keep clear of the modal's X button */
+    padding-right: 2rem;
+}
+
+.icon-button {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.3rem 0.6rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1;
+}
+
+.icon-button:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--muted);
+}
+
+.icon-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.icon-button.danger:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.detail-title {
+    margin: 0;
+    font-size: 1.35rem;
+    overflow-wrap: anywhere;
+}
+
+.detail-description {
+    margin: 0.75rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-height: 2.5rem;
+}
+
+.detail-description.placeholder {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.editable {
+    cursor: pointer;
+    padding: 0.3rem 0.45rem;
+    margin-left: -0.45rem;
+    border-radius: 6px;
+    transition: background 0.12s ease;
+}
+
+.editable:hover {
+    background: var(--surface);
+}
+
+.edit-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.title-input {
+    font-size: 1.35rem;
+    font-weight: 600;
+}
+
+.edit-actions {
+    display: flex;
+    gap: 0.4rem;
+    justify-content: flex-end;
+    margin-top: 0.4rem;
+}
+
+.detail-meta {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin: 1.5rem 0 0;
+}

@@ -1,0 +1,29 @@
+.completion-circle {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--muted);
+    background: transparent;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.completion-circle:hover {
+    border-color: var(--success);
+}
+
+.completion-circle.done {
+    background: var(--success);
+    border-color: var(--success);
+}
+
+.check {
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+}

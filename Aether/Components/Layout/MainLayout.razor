@@ -1,9 +1,20 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ThemeState Theme
 
-@Body
+<div class="app-root @(Theme.IsDark ? "dark" : "")">
+    @Body
+</div>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    // Re-render (swapping the "dark" class) whenever any component toggles the theme.
+    protected override void OnInitialized() => Theme.OnChange += StateHasChanged;
+
+    public void Dispose() => Theme.OnChange -= StateHasChanged;
+}
