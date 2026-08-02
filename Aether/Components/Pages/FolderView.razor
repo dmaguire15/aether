@@ -1,28 +1,44 @@
-@page "/folder/{Id:int}"
+@page "/folder/{FolderId:int}"
+@using Aether.Models
 @inject NavigationManager Nav
 @inject ThemeState Theme
+@inject FolderService Folders
 
-<PageTitle>Aether — @Name</PageTitle>
+<PageTitle>Aether — @folder.Name</PageTitle>
 
 <header class="app-header">
     <button class="back-button" @onclick="GoBack">← Back</button>
-    <h1 class="brand">@Name</h1>
+    <h1 class="brand">@folder.Name</h1>
     <button class="theme-toggle" title="Toggle dark mode" @onclick="Theme.Toggle">
         @(Theme.IsDark ? "☀️" : "🌙")
     </button>
 </header>
 
 <main class="folder-page">
+    <button class="primary-button" @onclick="CreateFile">Create file</button>
     <p class="empty-state">This folder is empty.</p>
 </main>
 
 @code {
-    // Route parameters are filled in from the URL, so /folder/2 sets Id to 2.
     [Parameter]
-    public int Id { get; set; }
+    public int FolderId { get; set; } = 0;
 
-    private string Name =>
-        SampleFolders.All.FirstOrDefault(f => f.Id == Id)?.Name ?? "Unknown folder";
-
+    private Folder folder = new Folder();
+    
     private void GoBack() => Nav.NavigateTo("/");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetFolder();
+    }
+
+    private async Task GetFolder()
+    {
+        folder = await Folders.GetFolderById(FolderId);
+    }
+
+    private void CreateFile()
+    {
+        return;
+    }
 }

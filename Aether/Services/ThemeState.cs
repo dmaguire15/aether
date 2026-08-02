@@ -4,7 +4,7 @@ namespace Aether.Services;
 // Theme resets on a full page reload; persisting it needs browser storage (later).
 public class ThemeState
 {
-    public bool IsDark { get; private set; }
+    public bool IsDark { get; private set; } = true;
 
     public event Action? OnChange;
 

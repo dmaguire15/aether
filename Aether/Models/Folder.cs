@@ -1,15 +1,19 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace Aether.Models;
 
-public record Folder(int Id, string Name);
 
-// Hardcoded stand-in until the real database is wired up. Static so both pages
-// read the same list without any storage or service layer behind them.
-public static class SampleFolders
+[Table("folders")]
+public class Folder
 {
-    public static readonly List<Folder> All =
-    [
-        new(1, "Work"),
-        new(2, "Personal"),
-        new(3, "Ideas"),
-    ];
+    [Column("id")] 
+    public int Id { get; set; }
+    [Column("parent_id")]
+    public int? ParentId { get; set; }
+    [Column("user_id")]
+    public int UserId { get; set; } = 0;
+    [Column("name")]
+    public string Name { get; set; } = string.Empty;
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; }
 }

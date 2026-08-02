@@ -1,6 +1,7 @@
 @page "/"
 @inject NavigationManager Nav
 @inject ThemeState Theme
+@inject FolderService Folders
 
 <PageTitle>Aether</PageTitle>
 
@@ -15,7 +16,7 @@
     <button class="primary-button" @onclick="AddFolder">New folder</button>
 
     <div class="folder-grid">
-        @foreach (var folder in SampleFolders.All)
+        @foreach (var folder in folders)
         {
             <div class="folder-card" @ondblclick="() => Open(folder)">
                 <span class="folder-icon">📁</span>
@@ -28,9 +29,21 @@
 @code {
     private void Open(Folder folder) => Nav.NavigateTo($"/folder/{folder.Id}");
 
-    // Deliberately does nothing: creating a folder needs somewhere to store it,
-    // which arrives with the new database.
+    private List<Folder> folders = new List<Folder>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetFolders();
+    }
+
+    private async Task GetFolders()
+    {
+        folders = await Folders.GetFoldersByUserIdAsync(1);
+        return;
+    }
+
     private void AddFolder()
     {
+        // Implementation for adding a
     }
 }
