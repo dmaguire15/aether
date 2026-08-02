@@ -1,10 +1,36 @@
 @page "/"
+@inject NavigationManager Nav
+@inject ThemeState Theme
 
 <PageTitle>Aether</PageTitle>
 
-<main class="landing">
-    <h1>Aether</h1>
-    <p>Your all-in-one task manager.</p>
-    <a class="enter-button" href="/tasks">Enter</a>
-    <p class="user-id">User ID: @CurrentUser.UserId</p>
+<header class="app-header">
+    <h1 class="brand">Aether</h1>
+    <button class="theme-toggle" title="Toggle dark mode" @onclick="Theme.Toggle">
+        @(Theme.IsDark ? "☀️" : "🌙")
+    </button>
+</header>
+
+<main class="folder-page">
+    <button class="primary-button" @onclick="AddFolder">New folder</button>
+
+    <div class="folder-grid">
+        @foreach (var folder in SampleFolders.All)
+        {
+            <div class="folder-card" @ondblclick="() => Open(folder)">
+                <span class="folder-icon">📁</span>
+                <span class="folder-name">@folder.Name</span>
+            </div>
+        }
+    </div>
 </main>
+
+@code {
+    private void Open(Folder folder) => Nav.NavigateTo($"/folder/{folder.Id}");
+
+    // Deliberately does nothing: creating a folder needs somewhere to store it,
+    // which arrives with the new database.
+    private void AddFolder()
+    {
+    }
+}

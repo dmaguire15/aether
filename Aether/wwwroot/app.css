@@ -11,7 +11,6 @@
     --border: #e4e4ec;
     --accent: #4f46e5;
     --danger: #dc2626;
-    --success: #22c55e;
 }
 
 .app-root.dark {
@@ -43,24 +42,8 @@ button {
     color: inherit;
 }
 
-input,
-textarea {
-    font: inherit;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 0.55rem 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
-    color: var(--text);
-    resize: vertical;
-}
-
-input:focus,
-textarea:focus {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
-    border-color: transparent;
+h1:focus {
+    outline: none;
 }
 
 .primary-button {
@@ -77,65 +60,91 @@ textarea:focus {
     filter: brightness(1.1);
 }
 
-h1:focus {
-    outline: none;
+/* ===== Header ===== */
+
+.app-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
 }
 
-/* ===== Landing page ===== */
+.app-header .brand {
+    margin: 0;
+    font-size: 1.25rem;
+    letter-spacing: 0.1rem;
+}
 
-.landing {
-    min-height: 100vh;
+.app-header .theme-toggle {
+    margin-left: auto;
+    background: none;
+    border: none;
+    font-size: 1.2rem;
+    line-height: 1;
+    padding: 0.25rem;
+}
+
+.back-button {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    transition: background 0.12s ease;
+}
+
+.back-button:hover {
+    background: var(--bg);
+}
+
+/* ===== Folder screens ===== */
+
+/* Full window width; the grid inside handles the layout of the folders. */
+.folder-page {
+    padding: 1.5rem;
+}
+
+.folder-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
+
+.folder-card {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    text-align: center;
     gap: 0.5rem;
+    padding: 1.25rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.12s ease, transform 0.12s ease;
 }
 
-.landing h1 {
-    font-size: 3.5rem;
-    letter-spacing: 0.25rem;
-    margin: 0;
+.folder-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
 }
 
-.landing p {
-    font-size: 1.25rem;
-    margin: 0;
+.folder-icon {
+    font-size: 2.5rem;
+    line-height: 1;
 }
 
-.enter-button {
-    display: inline-block;
-    margin-top: 1.5rem;
-    padding: 0.7rem 3rem;
-    border-radius: 8px;
-    background: var(--accent);
-    color: #ffffff;
-    font-size: 1.1rem;
-    text-decoration: none;
-    transition: filter 0.12s ease;
+.folder-name {
+    font-size: 0.95rem;
+    text-align: center;
+    word-break: break-word;
 }
 
-.enter-button:hover {
-    filter: brightness(1.1);
-}
-
-.landing .user-id {
-    margin-top: 2.5rem;
+.empty-state {
     color: var(--muted);
-    font-size: 0.85rem;
-}
-
-/* ===== Forms / validation (Blazor built-ins) ===== */
-
-.validation-message {
-    color: var(--danger);
-    font-size: 0.85rem;
-    margin-top: 0.25rem;
-}
-
-.invalid {
-    outline: 1px solid var(--danger);
+    margin-top: 1.5rem;
 }
 
 /* ===== Blazor framework error UI ===== */

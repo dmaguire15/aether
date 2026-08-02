@@ -1,0 +1,28 @@
+@page "/folder/{Id:int}"
+@inject NavigationManager Nav
+@inject ThemeState Theme
+
+<PageTitle>Aether — @Name</PageTitle>
+
+<header class="app-header">
+    <button class="back-button" @onclick="GoBack">← Back</button>
+    <h1 class="brand">@Name</h1>
+    <button class="theme-toggle" title="Toggle dark mode" @onclick="Theme.Toggle">
+        @(Theme.IsDark ? "☀️" : "🌙")
+    </button>
+</header>
+
+<main class="folder-page">
+    <p class="empty-state">This folder is empty.</p>
+</main>
+
+@code {
+    // Route parameters are filled in from the URL, so /folder/2 sets Id to 2.
+    [Parameter]
+    public int Id { get; set; }
+
+    private string Name =>
+        SampleFolders.All.FirstOrDefault(f => f.Id == Id)?.Name ?? "Unknown folder";
+
+    private void GoBack() => Nav.NavigateTo("/");
+}
