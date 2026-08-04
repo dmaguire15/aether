@@ -11,6 +11,7 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddScoped<ThemeState>();
 builder.Services.AddScoped<FolderService>();
+builder.Services.AddScoped<FileService>();
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
 {

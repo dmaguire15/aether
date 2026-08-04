@@ -7,8 +7,11 @@ namespace Aether.Models
     {
         [Column("id")]
         public int Id { get; set; }
-        [Column("url")]
-        public string Url { get; set; } = string.Empty;
+
+        [Column("folder_id")]
+        public int FolderId { get; set; }
+        [Column("path")]
+        public string Path { get; set; } = string.Empty;
         [Column("filename")]
         public string FileName { get; set; } = string.Empty;
         [Column("created_at")]

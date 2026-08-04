@@ -7,7 +7,7 @@ namespace Aether.Models
     {
         [Column("id")]
         public int Id { get; set; }
-        [Column("usernname")]
+        [Column("username")]
         public string Username { get; set; } = string.Empty;
         [Column("role")]
         public string? Role { get; set; }
