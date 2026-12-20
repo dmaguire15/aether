@@ -1,0 +1,78 @@
+@* The slim bar under a note: "Linked from (3)", and when it is open, the notes
+   whose [[links]] point at this one. NoteEditor puts it under the editor and
+   preview, so it shows in every view and on phones.
+
+   Another note gains or loses a link when its text is saved, so the list
+   reloads on VaultState's OnIndexChange signal. *@
+@implements IDisposable
+@inject LinkService Links
+@inject VaultState Vault
+
+<section class="backlinks @(Open ? "open" : "")" aria-label="Backlinks">
+    @* aria-expanded needs the words "true"/"false" (see TreeFolder). *@
+    <button type="button" class="backlinks-toggle"
+            aria-expanded="@(Open ? "true" : "false")"
+            @onclick="Toggle">
+        <span class="tree-chevron @(Open ? "open" : "")" aria-hidden="true">›</span>
+        <span>Linked from@(notes is null ? "" : $" ({notes.Count})")</span>
+    </button>
+
+    @if (Open && notes is not null)
+    {
+        @if (notes.Count == 0)
+        {
+            <p class="backlinks-empty">No other notes link here.</p>
+        }
+        else
+        {
+            <ul class="backlinks-list">
+                @foreach (var note in notes)
+                {
+                    <li @key="note.Id">
+                        <a class="backlinks-link" href="@MarkdownRenderer.NoteUrl(note.Id)">@note.Title</a>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public int NoteId { get; set; }
+
+    // Null until the first load has finished.
+    private List<NoteSummary>? notes;
+
+    // As in SidebarTags: only the newest of two overlapping loads counts.
+    private int loadNumber;
+
+    // The user's own choice if they have made one this session, otherwise
+    // open exactly when there is something to show.
+    private bool Open => Vault.BacklinksOpen ?? notes is { Count: > 0 };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vault.OnIndexChange += OnIndexChanged;
+        await LoadAsync();
+    }
+
+    private void OnIndexChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Vault.OnIndexChange -= OnIndexChanged;
+
+    private async Task LoadAsync()
+    {
+        var number = ++loadNumber;
+        var userId = await Vault.GetUserIdAsync();
+        var found = await Links.GetBacklinksAsync(userId, NoteId);
+        if (number == loadNumber)
+            notes = found;
+    }
+
+    private void Toggle() => Vault.BacklinksOpen = !Open;
+}

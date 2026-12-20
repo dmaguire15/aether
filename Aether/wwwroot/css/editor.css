@@ -186,6 +186,67 @@
     padding: 2rem max(1.5rem, calc((100% - 43rem) / 2));
 }
 
+/* ===== Backlinks bar (BacklinksPanel.razor) =====
+   Under the editor and preview, in every view. Closed, it is one line; open,
+   its list scrolls inside it rather than squeezing the note. */
+
+.backlinks {
+    flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 0.85rem;
+}
+
+.backlinks-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    width: 100%;
+    padding: 0.4rem 0.75rem;
+    background: none;
+    border: none;
+    color: var(--muted);
+    text-align: left;
+}
+
+.backlinks-toggle:hover {
+    color: var(--text);
+}
+
+.backlinks-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* Lined up with the words "Linked from", past the chevron. */
+.backlinks-list {
+    max-height: min(9rem, 25dvh);
+    overflow-y: auto;
+    list-style: none;
+    margin: 0;
+    padding: 0 0.75rem 0.5rem 1.9rem;
+}
+
+.backlinks-list li + li {
+    margin-top: 0.2rem;
+}
+
+.backlinks-link {
+    color: var(--accent);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.backlinks-link:hover {
+    text-decoration: underline;
+}
+
+.backlinks-empty {
+    margin: 0;
+    padding: 0 0.75rem 0.5rem 1.9rem;
+    color: var(--muted);
+}
+
 /* Too narrow for two columns: Split behaves like Edit, and its button goes. */
 @media (max-width: 767.98px) {
     .note-body.mode-split {
@@ -206,6 +267,11 @@
     .mode-switch:has(.mode-split-button[aria-pressed="true"]) button:first-child {
         background: var(--accent);
         color: var(--bg);
+    }
+
+    /* A bigger target for a finger. */
+    .backlinks-toggle {
+        padding-block: 0.6rem;
     }
 }
 
@@ -279,6 +345,48 @@
 .markdown-body a {
     color: var(--accent);
     text-underline-offset: 2px;
+}
+
+/* ----- [[Wiki links]] and #tags ----- */
+
+/* A link to another note: the accent colour, underlined only on hover, so a
+   page full of them stays calm. */
+.markdown-body a.wiki-link {
+    text-decoration: none;
+}
+
+.markdown-body a.wiki-link:hover {
+    text-decoration: underline;
+}
+
+/* A link to a note that doesn't exist yet (a <span>, see MarkdownRenderer).
+   Muted with a dashed underline, so it looks different from a real link but
+   still clickable: clicking it creates the note (NoteEditor.razor.js). */
+.markdown-body .wiki-link.missing {
+    color: var(--muted);
+    text-decoration: underline dashed;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.markdown-body .wiki-link.missing:hover {
+    color: var(--text);
+}
+
+/* A #tag, as a small pill. */
+.markdown-body a.tag {
+    display: inline-block;
+    padding: 0 0.5em;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    font-size: 0.85em;
+    line-height: 1.6;
+    text-decoration: none;
+}
+
+.markdown-body a.tag:hover {
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 /* ----- Lists ----- */

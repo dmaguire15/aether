@@ -2,10 +2,12 @@
 @inject NoteService Notes
 @inject VaultState Vault
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @inject ILogger<NoteEditor> Logger
 
 @* One note, opened: a CodeMirror editor (running in the browser, see
-   NoteEditor.razor.js), a rendered preview beside it, and autosave.
+   NoteEditor.razor.js), a rendered preview beside it, autosave, and the
+   "Linked from" bar (BacklinksPanel) underneath.
    NotePage creates a fresh NoteEditor for every note, so everything here is
    about exactly one note. *@
 
@@ -48,9 +50,9 @@ else
             </div>
         </header>
 
-        @if (titleError is not null)
+        @if (message is not null)
         {
-            <p class="note-message" role="alert">@titleError</p>
+            <p class="note-message" role="alert">@message</p>
         }
 
         @if (otherVersion is not null)
@@ -75,6 +77,9 @@ else
                dangerous (scripts, javascript: links). Never do this with unchecked text. *@
             <article class="preview-pane markdown-body" @ref="previewElement">@((MarkupString)previewHtml)</article>
         </div>
+
+        @* "Linked from (n)": the notes that link here. *@
+        <BacklinksPanel NoteId="NoteId" />
     </div>
 }
 
@@ -93,7 +98,18 @@ else
     // The title as saved, and what the title box holds while it is being edited.
     private string title = "";
     private string titleDraft = "";
-    private string? titleError;
+
+    // Shown under the header when something the user asked for was refused:
+    // a rename, or creating the note a [[missing link]] points at.
+    private string? message;
+
+    // The folder the note was in when it was opened (null = top level). It can
+    // be moved while it is open; FolderId below has the up-to-date answer.
+    private int? openedInFolderId;
+
+    // True while the note behind a clicked [[missing link]] is being created,
+    // so that a double click doesn't try to create it twice.
+    private bool creatingLinkedNote;
 
     private string status = "";
     private bool statusIsError;
@@ -171,6 +187,7 @@ else
         {
             title = note.Title;
             titleDraft = note.Title;
+            openedInFolderId = note.FolderId;
             rowVersion = note.RowVersion;
             baseContent = note.Content;
             latestText = note.Content;
@@ -201,17 +218,23 @@ else
             if (disposing)
                 return;
 
-            // Links to headings ("#tasks") in the preview; see the JavaScript for why.
-            // The preview element stays for the editor's whole life (the view buttons
-            // only hide it), so this is needed once.
-            await module.InvokeVoidAsync("handlePreviewLinks", previewElement);
-            if (disposing)
-                return;
-
             // A handle the JavaScript can use to call this component's [JSInvokable] methods.
             dotNetRef = DotNetObjectReference.Create(this);
 
+            // Clicks on links in the preview that need special handling: links to
+            // headings ("#tasks") and [[missing links]]; see the JavaScript for why.
+            // The preview element stays for the editor's whole life (the view buttons
+            // only hide it), so this is needed once.
+            await module.InvokeVoidAsync("handlePreviewLinks", previewElement, dotNetRef);
+            if (disposing)
+                return;
+
             editor = await module.InvokeAsync<IJSObjectReference>("create", editorElement, dotNetRef, latestText);
+            if (disposing || editor is null)
+                return;
+
+            // The titles [[ offers to complete.
+            await editor.InvokeVoidAsync("setNoteTitles", OtherNoteTitles());
         }
         catch (JSDisconnectedException)
         {
@@ -236,6 +259,9 @@ else
     {
         hasUnsentEdits = true;
 
+        // The user is editing again, perhaps fixing what the message was about.
+        message = null;
+
         // Keep "Changed elsewhere" and "in the trash" showing: they matter more.
         if (otherVersion is null && !gone)
         {
@@ -252,6 +278,35 @@ else
         latestText = text;
         UpdatePreview();
         await SaveAsync(text);
+    }
+
+    // A [[link]] to a note that doesn't exist yet was clicked in the preview.
+    // Create that note, in the same folder as this one, and open it. title is
+    // the link's target as written (the renderer puts it in data-target).
+    [JSInvokable]
+    public async Task CreateLinkedNoteAsync(string title)
+    {
+        if (creatingLinkedNote)
+            return;
+        creatingLinkedNote = true;
+        message = null;
+        try
+        {
+            var note = await Notes.CreateAsync(userId, FolderId, title);
+            await Vault.ReloadAsync(); // so the sidebar lists it before its page opens
+            Nav.NavigateTo(MarkdownRenderer.NoteUrl(note.Id));
+        }
+        catch (VaultRuleException ex)
+        {
+            // The text in the brackets isn't a usable name ("a/b"), or the folder
+            // went to the trash meanwhile. The message is written for the user.
+            message = ex.Message;
+        }
+        finally
+        {
+            creatingLinkedNote = false;
+        }
+        StateHasChanged();
     }
 
     // ----- Saving -----
@@ -290,6 +345,10 @@ else
                     rowVersion = result.Note!.RowVersion;
                     baseContent = text;
                     ShowSaved();
+
+                    // The save re-indexed this note's #tags and [[links]]: tell the
+                    // sidebar's tag list, backlinks and the graph to catch up.
+                    Vault.NotifyIndexChanged();
                     break;
                 }
 
@@ -396,8 +455,39 @@ else
     private void UpdatePreview()
     {
         if (Vault.EditorMode != EditorMode.Edit)
-            previewHtml = MarkdownRenderer.ToHtml(latestText);
+            previewHtml = RenderMarkdown(latestText);
     }
+
+    // [[Links]] are looked up among the vault's notes, by the same rule as
+    // backlinks and the graph (NoteLinkResolver). A link to a title with no note
+    // comes out as "missing"; clicking it creates the note (see the JavaScript).
+    private string RenderMarkdown(string text) =>
+        MarkdownRenderer.ToHtml(text, NoteLinkResolver.Create(Vault.Notes, FolderId));
+
+    // The folder this note is in now (null = top level). A [[link]] prefers a
+    // note in the same folder when two share a title, so this matters. It is
+    // read from the vault, which follows moves made in the sidebar while the
+    // note is open, and falls back to where the note was when it was opened.
+    private int? FolderId
+    {
+        get
+        {
+            var summary = Vault.Notes.FirstOrDefault(n => n.Id == NoteId);
+            return summary is null ? openedInFolderId : summary.FolderId;
+        }
+    }
+
+    // Every note title but this note's own, each once, for the [[ completions.
+    // Titles with a bracket or '#' in them are left out: in [[...]] those
+    // characters end the title, so no link can be written to such a note.
+    private List<string> OtherNoteTitles() =>
+        Vault.Notes
+            .Where(n => n.Id != NoteId)
+            .Select(n => n.Title)
+            .Where(t => t.IndexOfAny(['[', ']', '#']) < 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     private async Task SetModeAsync(EditorMode mode)
     {
@@ -418,7 +508,7 @@ else
                     return;
                 }
             }
-            previewHtml = MarkdownRenderer.ToHtml(text);
+            previewHtml = RenderMarkdown(text);
         }
 
         Vault.EditorMode = mode;
@@ -428,7 +518,7 @@ else
 
     private async Task RenameAsync()
     {
-        titleError = null;
+        message = null;
         var newTitle = titleDraft.Trim();
 
         // An empty box puts the old title back; an unchanged title needs no save.
@@ -457,25 +547,50 @@ else
         }
         catch (VaultRuleException ex)
         {
-            titleError = ex.Message;
+            message = ex.Message;
             titleDraft = title;
         }
     }
 
-    // The vault changed somewhere (often the sidebar). If this note was renamed
-    // there, show the new title. OnChange can be raised from any code, so
-    // InvokeAsync runs the update on this component's own queue.
+    // The vault changed somewhere (often the sidebar): a note was created,
+    // renamed, moved, trashed or restored. OnChange can be raised from any code,
+    // so InvokeAsync runs the update on this component's own queue.
     private void OnVaultChanged()
     {
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
-            var summary = Vault.Notes.FirstOrDefault(n => n.Id == NoteId);
-            if (summary is null || summary.Title == title)
+            if (!loaded || notFound || disposing)
                 return;
 
-            title = summary.Title;
-            titleDraft = summary.Title;
+            // If this note was renamed there, show the new title.
+            var summary = Vault.Notes.FirstOrDefault(n => n.Id == NoteId);
+            if (summary is not null && summary.Title != title)
+            {
+                title = summary.Title;
+                titleDraft = summary.Title;
+            }
+
+            // A [[link]] in the preview may now point at a note that exists, or
+            // at one that no longer does, without a word of the text changing.
+            UpdatePreview();
             StateHasChanged();
+
+            // And [[ should offer the titles as they are now.
+            if (editor is not null)
+            {
+                try
+                {
+                    await editor.InvokeVoidAsync("setNoteTitles", OtherNoteTitles());
+                }
+                catch (JSDisconnectedException)
+                {
+                    // The tab is gone.
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The note was closed meanwhile, and the editor shut down.
+                }
+            }
         });
     }
 

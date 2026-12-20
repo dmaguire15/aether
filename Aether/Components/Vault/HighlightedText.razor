@@ -1,0 +1,24 @@
+@* A piece of text with every search word in it wrapped in <mark>. Used for
+   the titles and snippets in the search results (SidebarSearch).
+
+   Each part goes on the page as text, through Razor's @ (which escapes it),
+   never as HTML: a note called "<b>hi</b>" shows exactly those characters. *@
+@foreach (var part in SearchHighlight.Split(Text, Words))
+{
+    if (part.IsMatch)
+    {
+        <mark>@part.Text</mark>
+    }
+    else
+    {
+        @part.Text
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyCollection<string> Words { get; set; } = [];
+}

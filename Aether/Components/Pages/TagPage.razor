@@ -1,0 +1,118 @@
+@page "/tag/{*Tag}"
+@layout VaultLayout
+@implements IDisposable
+@inject TagService TagService
+@inject VaultState Vault
+
+@* Every note carrying one #tag, including the tags nested under it: the page
+   for #project lists notes tagged #project/alpha too. The tags in the preview
+   and in the sidebar link here.
+
+   {*Tag} is a "catch-all" parameter: it takes the rest of the address, slashes
+   and all, so /tag/project/alpha gives Tag = "project/alpha". Blazor decodes
+   it first, so "%C3%A9" arrives as "é". (The page is TagPage rather than Tag
+   because a C# class can't have a member, here the Tag parameter, with its
+   own name.) *@
+
+<PageTitle>#@DisplayTag — Aether</PageTitle>
+
+<header class="pane-header">
+    @* Only shown on narrow screens; see Trash. *@
+    <a class="pane-back" href="/" aria-label="Back">←</a>
+    <h1 class="pane-title tag-page-title">#@DisplayTag</h1>
+</header>
+
+<div class="pane-scroll">
+    @if (notes is null)
+    {
+        <p class="page-note">Loading…</p>
+    }
+    else if (notes.Count == 0)
+    {
+        <p class="page-note">No notes have this tag.</p>
+    }
+    else
+    {
+        <ul class="note-list">
+            @foreach (var note in notes)
+            {
+                <li @key="note.Id">
+                    <a class="note-list-item" href="@MarkdownRenderer.NoteUrl(note.Id)">
+                        <span class="note-list-title">@note.Title</span>
+                        @if (FolderPath(note.FolderId) is { Length: > 0 } path)
+                        {
+                            <span class="note-list-path">@path</span>
+                        }
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? Tag { get; set; }
+
+    // Null while loading.
+    private List<NoteSummary>? notes;
+
+    // The tag these notes are for, to tell a new tag from a re-render.
+    private string? loadedTag;
+
+    // As in SidebarTags: only the newest of two overlapping loads counts.
+    private int loadNumber;
+
+    // The tag as it is stored: lower case, no '#', no '/' at the end.
+    private string DisplayTag => TagService.NormalizeTag(Tag);
+
+    // A note's tags change when it is saved, and a rename or trash changes the
+    // list too; VaultState's OnIndexChange covers all of those.
+    protected override void OnInitialized() => Vault.OnIndexChange += OnIndexChanged;
+
+    // Clicking another tag in the sidebar keeps this same page and only
+    // changes Tag, so the loading happens here rather than in OnInitialized.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (DisplayTag == loadedTag)
+            return;
+        loadedTag = DisplayTag;
+        notes = null;
+        await LoadAsync();
+    }
+
+    private void OnIndexChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Vault.OnIndexChange -= OnIndexChanged;
+
+    private async Task LoadAsync()
+    {
+        var number = ++loadNumber;
+        var userId = await Vault.GetUserIdAsync();
+        var found = await TagService.GetNotesAsync(userId, DisplayTag);
+        if (number == loadNumber)
+            notes = found;
+    }
+
+    // "Projects / Alpha" for a note two folders down, "" at the top level.
+    // Built by walking up from the note's folder through the parents.
+    private string FolderPath(int? folderId)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<int>();  // only guards against a loop in bad data
+        while (folderId is int id && seen.Add(id))
+        {
+            var folder = Vault.Folders.FirstOrDefault(f => f.Id == id);
+            if (folder is null)
+                break;
+            names.Add(folder.Name);
+            folderId = folder.ParentId;
+        }
+        names.Reverse();
+        return string.Join(" / ", names);
+    }
+}

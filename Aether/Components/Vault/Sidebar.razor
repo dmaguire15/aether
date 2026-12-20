@@ -1,5 +1,6 @@
-@* The left-hand column: brand and "new" buttons, the folder tree, and a footer
-   with Trash, the theme switch and sign-out.
+@* The left-hand column: brand and "new" buttons, the search box
+   (SidebarSearch), the folder tree, the Tags section (SidebarTags), and a
+   footer with Trash, Graph, the theme switch and sign-out.
 
    All the tree's state lives here: which folders are open, which row is being
    renamed, which row's menu is open, what the Move dialog is for, what is
@@ -14,7 +15,10 @@
 @inject ThemeState Theme
 @inject NavigationManager Nav
 
-<aside class="sidebar">
+@* "searching": while the search box has text, the CSS hides the tree and the
+   Tags section, and the search results take their place. They are hidden
+   rather than removed, so they come back exactly as they were. *@
+<aside class="sidebar @(searching ? "searching" : "")">
     <header class="sidebar-header">
         @* Not an <h1>: Routes.razor moves the focus to the page's first <h1>
            after every navigation, and that should be the page's title, not this. *@
@@ -22,6 +26,10 @@
         <button class="sidebar-button" @onclick="() => CreateNoteAsync(null)">New note</button>
         <button class="sidebar-button" @onclick="() => CreateFolderAsync(null)">New folder</button>
     </header>
+
+    @* The search box, and the results while it has text. The lambda is an
+       EventCallback: Blazor re-renders this Sidebar after it runs. *@
+    <SidebarSearch OnActiveChanged="active => searching = active" />
 
     <nav class="sidebar-tree" aria-label="Folders and notes">
         @if (error is not null)
@@ -76,8 +84,13 @@
         }
     </nav>
 
+    @* Below the tree, with a scroll area of its own, so the tree and its drag
+       and drop are just as they were without it. *@
+    <SidebarTags />
+
     <footer class="sidebar-footer">
         <NavLink class="sidebar-link" href="/trash">Trash</NavLink>
+        <NavLink class="sidebar-link" href="/graph">Graph</NavLink>
         <button class="theme-button" title="Toggle dark mode" aria-label="Toggle dark mode"
                 @onclick="Theme.Toggle">
             @(Theme.IsDark ? "☀️" : "🌙")
@@ -120,6 +133,9 @@
     private int? movingFrom;      // the folder it is in now (null = top level)
 
     private string? error;
+
+    // True while the search box has text: the results replace the tree.
+    private bool searching;
 
     private TreeItem? dragging;   // the row being dragged with the mouse
     private int? draggingFrom;    // the folder it is in now (null = top level)

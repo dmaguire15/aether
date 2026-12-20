@@ -2,19 +2,24 @@
   "name": "aether-editor-bundle",
   "version": "1.0.0",
   "private": true,
-  "description": "Builds the single CodeMirror 6 file used by the Aether note editor.",
+  "description": "Builds the single-file JavaScript libraries Aether uses: CodeMirror 6 for the note editor and force-graph for the graph view.",
   "type": "module",
   "scripts": {
-    "build": "esbuild index.js --bundle --format=esm --minify --outfile=../Aether/wwwroot/lib/codemirror/codemirror.js"
+    "build": "npm run build:editor && npm run build:graph",
+    "build:editor": "esbuild index.js --bundle --format=esm --minify --outfile=../Aether/wwwroot/lib/codemirror/codemirror.js",
+    "build:graph": "esbuild graph.js --bundle --format=esm --minify --outfile=../Aether/wwwroot/lib/force-graph/force-graph.js"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "codemirror": "^6.0.2"
+    "codemirror": "^6.0.2",
+    "d3-force-3d": "^3.0.9",
+    "force-graph": "^1.52.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

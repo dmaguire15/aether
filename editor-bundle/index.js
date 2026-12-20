@@ -4,8 +4,9 @@
 // The names below are a contract with the editor's own JavaScript: don't rename them.
 export { EditorView, minimalSetup } from "codemirror";
 export { EditorState } from "@codemirror/state";
-export { keymap, placeholder } from "@codemirror/view";
+export { keymap, placeholder, Decoration, MatchDecorator, ViewPlugin } from "@codemirror/view";
 export { indentWithTab } from "@codemirror/commands";
 export { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 export { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+export { autocompletion } from "@codemirror/autocomplete";
 export { tags } from "@lezer/highlight";

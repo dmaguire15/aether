@@ -1,0 +1,202 @@
+@* The search box at the top of the sidebar and, while it holds text, the list
+   of matching notes. The Sidebar hides the tree meanwhile (OnActiveChanged).
+
+   It lives inside the Sidebar, which stays put while you move from page to
+   page, so the search and its results are still there after you open one of
+   the results: you can go through them one by one. *@
+@implements IDisposable
+@inject SearchService Search
+@inject VaultState Vault
+@inject NavigationManager Nav
+
+<div class="search-box" role="search">
+    @* @bind:event="oninput" copies the text into query on every keystroke
+       (the default would wait until the box loses focus); @bind:after then
+       starts the search. type="search" gives phones a keyboard with a
+       "search" key. *@
+    <input type="search" class="search-input" placeholder="Search notes"
+           @ref="input"
+           @bind="query" @bind:event="oninput" @bind:after="QueryChangedAsync"
+           @onkeydown="OnKeyDownAsync"
+           maxlength="@SearchService.MaxQueryLength"
+           autocomplete="off" spellcheck="false" aria-label="Search notes" />
+
+    @if (query.Length > 0)
+    {
+        <button type="button" class="search-clear" title="Clear search" aria-label="Clear search"
+                @onclick="ClearAsync">✕</button>
+    }
+</div>
+
+@if (active)
+{
+    <nav class="search-results" aria-label="Search results">
+        @if (results is null)
+        {
+            @* The first search for this text is still running. *@
+        }
+        else if (results.Count == 0)
+        {
+            <p class="tree-empty">No notes match.</p>
+        }
+        else
+        {
+            <ul class="search-list">
+                @foreach (var result in results)
+                {
+                    <li @key="result.NoteId">
+                        @* NavLink adds "active" while this note is open, as in the
+                           tree. draggable="false": a link can otherwise be dragged
+                           off on its own, which means nothing here. *@
+                        <NavLink class="search-result" href="@MarkdownRenderer.NoteUrl(result.NoteId)"
+                                 Match="NavLinkMatch.All" draggable="false">
+                            <span class="search-title"><HighlightedText Text="@result.Title" Words="resultWords" /></span>
+                            @if (result.Snippet.Length > 0)
+                            {
+                                <span class="search-snippet"><HighlightedText Text="@result.Snippet" Words="resultWords" /></span>
+                            }
+                        </NavLink>
+                    </li>
+                }
+            </ul>
+        }
+    </nav>
+}
+
+@code {
+    // How long typing has to pause before the search runs.
+    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
+
+    // Called with true when the box gets some text, and false when it is
+    // emptied, so the Sidebar can swap the tree for the results and back.
+    [Parameter]
+    public EventCallback<bool> OnActiveChanged { get; set; }
+
+    private ElementReference input;
+
+    // What is in the box.
+    private string query = "";
+
+    // True while the box holds more than spaces.
+    private bool active;
+
+    // The results on show and the words they were found with (for the
+    // highlighting). Null until the first search for this text has finished.
+    private List<SearchResult>? results;
+    private string[] resultWords = [];
+
+    // Cancels the search started by the previous keystroke, if it is still
+    // waiting out the pause or still running.
+    private CancellationTokenSource? pending;
+
+    // Results that are on screen should stay true to the notes: a note that
+    // was saved, renamed or trashed may now match differently.
+    protected override void OnInitialized() => Vault.OnIndexChange += OnIndexChanged;
+
+    private void OnIndexChanged() => InvokeAsync(async () =>
+    {
+        if (!active)
+            return;
+        await RunSearchAsync(TimeSpan.Zero);
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Vault.OnIndexChange -= OnIndexChanged;
+        pending?.Cancel();
+        pending?.Dispose();
+    }
+
+    private Task QueryChangedAsync() => RunSearchAsync(TypingPause);
+
+    // Searches for what is in the box after the given pause. A newer call
+    // cancels an older one, so when the user types quickly only the last text
+    // is searched for. And if an older search is already running in the
+    // database (it can't be stopped there), its results are thrown away when
+    // they arrive, so they can never replace the results of a newer one.
+    private async Task RunSearchAsync(TimeSpan pause)
+    {
+        pending?.Cancel();
+        pending?.Dispose();
+        pending = null;
+
+        var text = query.Trim();
+        if (text.Length == 0)
+        {
+            results = null;
+            await SetActiveAsync(false);
+            return;
+        }
+
+        // Made before the first await, so that a keystroke arriving during any
+        // of the waits below finds it and can cancel this search. The token is
+        // taken now because the newer search disposes the source after
+        // cancelling it, and a disposed source no longer hands out its token.
+        var cancel = new CancellationTokenSource();
+        var token = cancel.Token;
+        pending = cancel;
+
+        if (!active)
+            results = null;   // don't show results left over from an earlier search
+        await SetActiveAsync(true);
+
+        try
+        {
+            if (pause > TimeSpan.Zero)
+                await Task.Delay(pause, token);
+
+            var userId = await Vault.GetUserIdAsync();
+            var found = await Search.SearchAsync(userId, text);
+
+            // A newer keystroke (or Clear) came in while this search ran.
+            if (token.IsCancellationRequested)
+                return;
+
+            results = found;
+            resultWords = SearchHighlight.Words(text);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled during the pause: a newer search has taken over.
+        }
+    }
+
+    private async Task SetActiveAsync(bool value)
+    {
+        if (active == value)
+            return;
+        active = value;
+        await OnActiveChanged.InvokeAsync(value);
+    }
+
+    private async Task ClearAsync()
+    {
+        query = "";
+        await RunSearchAsync(TimeSpan.Zero);
+
+        // Back in the box, ready for the next search.
+        try
+        {
+            await input.FocusAsync();
+        }
+        catch (JSException)
+        {
+            // The box is gone already (the page changed). Nothing to focus.
+        }
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && query.Length > 0)
+        {
+            query = "";
+            await RunSearchAsync(TimeSpan.Zero);
+        }
+        else if (e.Key == "Enter" && results is { Count: > 0 })
+        {
+            // Enter opens the first result.
+            Nav.NavigateTo(MarkdownRenderer.NoteUrl(results[0].NoteId));
+        }
+    }
+}

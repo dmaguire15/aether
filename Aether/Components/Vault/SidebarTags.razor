@@ -1,0 +1,114 @@
+@* The "Tags" section of the sidebar: every #tag in the vault with the number
+   of notes carrying it, each a link to its tag page (TagPage.razor). Not shown
+   at all while the vault has no tags.
+
+   Tags change whenever a note's text is saved, so the list reloads on
+   VaultState's OnIndexChange signal. *@
+@implements IDisposable
+@inject TagService TagService
+@inject VaultState Vault
+
+@if (rows.Count > 0)
+{
+    <section class="sidebar-tags" aria-label="Tags">
+        @* aria-expanded needs the words "true"/"false" (see TreeFolder). *@
+        <button type="button" class="sidebar-section-toggle"
+                aria-expanded="@(Open ? "true" : "false")"
+                @onclick="Toggle">
+            <span class="tree-chevron @(Open ? "open" : "")" aria-hidden="true">›</span>
+            <span>Tags</span>
+            <span class="sidebar-section-count">@rows.Count</span>
+        </button>
+
+        @if (Open)
+        {
+            <ul class="tag-list">
+                @foreach (var row in rows)
+                {
+                    <li @key="row.Tag">
+                        @* MarkdownRenderer.TagUrl builds the same address the tags in
+                           the preview link to, with each part percent-encoded.
+                           draggable="false": see the search results. *@
+                        <NavLink class="tag-link" href="@MarkdownRenderer.TagUrl(row.Tag)"
+                                 Match="NavLinkMatch.All" draggable="false"
+                                 style="@($"--depth: {row.Depth}")" title="@("#" + row.Tag)">
+                            <span class="tag-name">@row.Label</span>
+                            <span class="tag-count">@row.Count</span>
+                        </NavLink>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    // One line of the list. A nested tag ("project/alpha") sits under its
+    // parent ("project") when the parent is in the list too: indented one
+    // step (Depth) and labelled with just its own part ("alpha").
+    private sealed record Row(string Tag, string Label, int Depth, int Count);
+
+    private List<Row> rows = [];
+
+    // Goes up by one for every load, so that if two loads overlap, the older
+    // one's answer (which may arrive last) is thrown away.
+    private int loadNumber;
+
+    private bool Open => !Vault.TagsCollapsed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vault.OnIndexChange += OnIndexChanged;
+        await LoadAsync();
+    }
+
+    // Raised by whichever component saved a note; InvokeAsync brings the work
+    // onto this component's own dispatcher before it re-renders.
+    private void OnIndexChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Vault.OnIndexChange -= OnIndexChanged;
+
+    private async Task LoadAsync()
+    {
+        var number = ++loadNumber;
+        var userId = await Vault.GetUserIdAsync();
+        var tags = await TagService.GetTagsAsync(userId);
+        if (number == loadNumber)
+            rows = BuildRows(tags);
+    }
+
+    private void Toggle() => Vault.TagsCollapsed = !Vault.TagsCollapsed;
+
+    // The tags come sorted so that a tag is followed straight away by the tags
+    // nested under it, which is the order they are listed in.
+    private static List<Row> BuildRows(List<TagCount> tags)
+    {
+        var depths = new Dictionary<string, int>();
+        var list = new List<Row>(tags.Count);
+
+        foreach (var (tag, count) in tags)
+        {
+            // The nearest tag above this one that is also in the list: for
+            // "a/b/c", try "a/b" and then "a".
+            string? parent = null;
+            for (var slash = tag.LastIndexOf('/'); slash > 0; slash = tag.LastIndexOf('/', slash - 1))
+            {
+                if (depths.ContainsKey(tag[..slash]))
+                {
+                    parent = tag[..slash];
+                    break;
+                }
+            }
+
+            var depth = parent is null ? 0 : depths[parent] + 1;
+            var label = parent is null ? tag : tag[(parent.Length + 1)..];
+            depths[tag] = depth;
+            list.Add(new Row(tag, label, depth, count));
+        }
+        return list;
+    }
+}

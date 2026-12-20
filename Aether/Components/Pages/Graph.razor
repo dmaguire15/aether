@@ -1,0 +1,214 @@
+@page "/graph"
+@layout VaultLayout
+@implements IAsyncDisposable
+@inject LinkService Links
+@inject VaultState Vault
+@inject ThemeState Theme
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject ILogger<Graph> Logger
+
+@* The whole vault as a picture: a dot for every note and a line for every
+   [[link]] between two notes. The drawing, the moving about and the zooming
+   all happen in the browser (Graph.razor.js, with the force-graph library);
+   this component loads the notes and links and hands them over. *@
+
+<PageTitle>Graph — Aether</PageTitle>
+
+<header class="pane-header">
+    @* Only shown on narrow screens; see Trash. *@
+    <a class="pane-back" href="/" aria-label="Back">←</a>
+    <h1 class="pane-title">Graph</h1>
+</header>
+
+<div class="graph-pane">
+    @* force-graph draws its canvas inside this div. As with the note editor,
+       Blazor must never render anything inside it. *@
+    <div class="graph-canvas" @ref="canvasHost"></div>
+
+    @if (error is not null)
+    {
+        <p class="graph-empty form-error" role="alert">@error</p>
+    }
+    else if (graph is { Nodes.Count: 0 })
+    {
+        <p class="graph-empty">Nothing to show yet. Notes appear here, joined by the [[links]] between them.</p>
+    }
+</div>
+
+@code {
+    private ElementReference canvasHost;
+    private IJSObjectReference? module;      // Graph.razor.js
+    private IJSObjectReference? drawing;     // the object its create() returns
+    private DotNetObjectReference<Graph>? dotNetRef;
+
+    // The newest notes and links from the database (null until the first
+    // load), and the ones the drawing was last given.
+    private VaultGraph? graph;
+    private VaultGraph? drawn;
+
+    // As in SidebarTags: only the newest of two overlapping loads counts.
+    private int loadNumber;
+
+    // Starting the drawing in the browser. Null until it has begun, so it also
+    // says "already started". Set when DisposeAsync begins: see NoteEditor.
+    private Task? drawingStart;
+    private bool disposing;
+
+    // Set when the theme changes: the drawing must pick up the new colours
+    // after the page has been redrawn with them (see OnAfterRenderAsync).
+    private bool recolour;
+
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vault.OnIndexChange += OnIndexChanged;
+        Theme.OnChange += OnThemeChanged;
+        await LoadAsync();
+    }
+
+    // Runs after every render. The drawing starts once, on the first render
+    // after the notes have loaded.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (graph is not null && drawingStart is null)
+        {
+            drawingStart = StartDrawingAsync();
+            await drawingStart;
+        }
+
+        // By the time OnAfterRenderAsync runs, the browser has applied this
+        // render, and the theme's render with it, so the new colours are in
+        // place for the drawing to read.
+        if (recolour && drawing is not null)
+        {
+            recolour = false;
+            await CallDrawingAsync("updateColours");
+        }
+    }
+
+    private async Task StartDrawingAsync()
+    {
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/Graph.razor.js");
+            if (disposing)
+                return;
+
+            dotNetRef = DotNetObjectReference.Create(this);
+            drawing = await module.InvokeAsync<IJSObjectReference>("create", canvasHost, dotNetRef);
+            if (disposing)
+                return;
+
+            await DrawAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab was closed while the graph was starting.
+        }
+        catch (JSException ex)
+        {
+            // The script failed in the browser (for example, a file didn't load).
+            Logger.LogError(ex, "Couldn't start the graph");
+            error = "Couldn't draw the graph.";
+            StateHasChanged();
+        }
+    }
+
+    // A note was saved (its links may have changed), or one was created,
+    // renamed, moved, trashed or restored. Raised by other components, hence
+    // InvokeAsync.
+    private void OnIndexChanged() => InvokeAsync(async () =>
+    {
+        if (await LoadAsync())
+        {
+            StateHasChanged();
+            await DrawAsync();
+        }
+    });
+
+    private void OnThemeChanged() => InvokeAsync(() =>
+    {
+        recolour = true;
+        StateHasChanged();
+    });
+
+    // Reads the notes and links. Returns false when nothing has changed since
+    // the last time, so the picture isn't disturbed for nothing (most saves
+    // don't touch a link).
+    private async Task<bool> LoadAsync()
+    {
+        var number = ++loadNumber;
+        var userId = await Vault.GetUserIdAsync();
+        var found = await Links.GetGraphAsync(userId);
+        if (number != loadNumber || SameGraph(found, graph))
+            return false;
+
+        graph = found;
+        return true;
+    }
+
+    // Gives the drawing the newest notes and links, if it hasn't had them.
+    private async Task DrawAsync()
+    {
+        if (disposing || drawing is null || graph is null || ReferenceEquals(graph, drawn))
+            return;
+        drawn = graph;
+        await CallDrawingAsync("setData", graph);
+    }
+
+    private async Task CallDrawingAsync(string method, params object?[] args)
+    {
+        try
+        {
+            await drawing!.InvokeVoidAsync(method, args);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone.
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page was left meanwhile, and the drawing shut down.
+        }
+    }
+
+    // GraphNode and GraphEdge are records, which compare by their values, so
+    // SequenceEqual tells whether two loads found exactly the same thing.
+    private static bool SameGraph(VaultGraph a, VaultGraph? b) =>
+        b is not null && a.Nodes.SequenceEqual(b.Nodes) && a.Edges.SequenceEqual(b.Edges);
+
+    // ----- Called from the browser -----
+
+    // A dot was clicked.
+    [JSInvokable]
+    public void OpenNote(int noteId) => Nav.NavigateTo(MarkdownRenderer.NoteUrl(noteId));
+
+    public async ValueTask DisposeAsync()
+    {
+        Vault.OnIndexChange -= OnIndexChanged;
+        Theme.OnChange -= OnThemeChanged;
+        disposing = true;
+
+        if (drawingStart is not null)
+            await drawingStart;
+
+        try
+        {
+            if (drawing is not null)
+            {
+                await drawing.InvokeVoidAsync("destroy");
+                await drawing.DisposeAsync();
+            }
+            if (module is not null)
+                await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone, and the drawing with it.
+        }
+
+        dotNetRef?.Dispose();
+    }
+}
