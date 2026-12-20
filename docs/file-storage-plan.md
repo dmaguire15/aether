@@ -1,6 +1,6 @@
 # File Storage & Sync — Architecture Plan
 
-Status: draft · Last updated: 2026-08-02
+Status: **superseded by [aether-plan.md](aether-plan.md) on 2026-12-20** · Last updated: 2026-08-02
 
 Plan for how Aether stores user-created documents (text, csv, json, md, and a future
 rich block format), how they're organised into folders, and how they might eventually
