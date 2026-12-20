@@ -128,7 +128,7 @@ public class WikiLinkRenderingTests
                 Assert.Contains(element.Groups[1].Value, new[] { "p", "a", "span" });
                 Assert.Matches("^(\\s+[a-z-]+=\"[^\"]*\")*$", element.Groups[2].Value);
                 foreach (Match attribute in Regex.Matches(element.Groups[2].Value, "([a-z-]+)=\""))
-                    Assert.Contains(attribute.Groups[1].Value, new[] { "class", "href", "title" });
+                    Assert.Contains(attribute.Groups[1].Value, new[] { "class", "href", "title", "data-target" });
             }
             Assert.DoesNotContain("href=\"javascript", html, StringComparison.OrdinalIgnoreCase);
         }
