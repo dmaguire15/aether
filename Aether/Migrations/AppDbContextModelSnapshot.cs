@@ -204,6 +204,42 @@ namespace Aether.Migrations
                     b.ToTable("notes");
                 });
 
+            modelBuilder.Entity("Aether.Models.NoteLink", b =>
+                {
+                    b.Property<int>("SourceNoteId")
+                        .HasColumnType("int")
+                        .HasColumnName("source_note_id");
+
+                    b.Property<string>("TargetTitle")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("target_title")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("SourceNoteId", "TargetTitle");
+
+                    b.ToTable("note_links");
+                });
+
+            modelBuilder.Entity("Aether.Models.NoteTag", b =>
+                {
+                    b.Property<int>("NoteId")
+                        .HasColumnType("int")
+                        .HasColumnName("note_id");
+
+                    b.Property<string>("Tag")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("tag")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("NoteId", "Tag");
+
+                    b.HasIndex("Tag");
+
+                    b.ToTable("note_tags");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<int>", b =>
                 {
                     b.Property<int>("Id")
@@ -363,6 +399,28 @@ namespace Aether.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Aether.Models.NoteLink", b =>
+                {
+                    b.HasOne("Aether.Models.Note", "SourceNote")
+                        .WithMany()
+                        .HasForeignKey("SourceNoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SourceNote");
+                });
+
+            modelBuilder.Entity("Aether.Models.NoteTag", b =>
+                {
+                    b.HasOne("Aether.Models.Note", "Note")
+                        .WithMany()
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Note");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>

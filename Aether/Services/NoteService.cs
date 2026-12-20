@@ -1,5 +1,6 @@
 using Aether.Data;
 using Aether.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Aether.Services;
@@ -101,6 +102,7 @@ public class NoteService(IDbContextFactory<AppDbContext> factory)
             UpdatedAt = now,
         };
         context.Notes.Add(note);
+        await NoteIndex.StageAsync(context, note, content);
         await VaultDb.SaveAsync(context, TakenMessage(finalTitle));
         return note;
     }
@@ -167,12 +169,20 @@ public class NoteService(IDbContextFactory<AppDbContext> factory)
         note.Content = content;
         note.UpdatedAt = DateTime.UtcNow;
 
+        // The note's tags and links go in the same SaveChanges as the text, which
+        // runs as one transaction: if the version check fails, none of it is kept.
+        await NoteIndex.StageAsync(context, note, content);
+
         try
         {
             await context.SaveChangesAsync();
             return new SaveResult(SaveOutcome.Saved, note);
         }
-        catch (DbUpdateConcurrencyException)
+        // Two saves of the same note at the same moment can also trip over each
+        // other's tag and link rows (a duplicate key) before the version check is
+        // reached. It is the same conflict, seen from another side.
+        catch (DbUpdateException ex) when (
+            ex is DbUpdateConcurrencyException || ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
             var current = await GetNoteAsync(userId, noteId);
             return current is null

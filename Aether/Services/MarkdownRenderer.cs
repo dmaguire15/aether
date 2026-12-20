@@ -19,24 +19,45 @@ public static class MarkdownRenderer
     //
     // DisableHtml() turns raw HTML in the markdown (<script>, <img onerror=...>) into
     // plain text, so it is shown to the reader instead of being run by the browser.
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+    //
+    // MarkdownScanner parses with this same pipeline, so what the preview shows
+    // as a tag or a link is exactly what gets indexed.
+    internal static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml()
         .UsePipeTables()
         .UseTaskLists()
         .UseAutoLinks()
         .UseEmphasisExtras()      // ~~strikethrough~~
         .UseAutoIdentifiers()     // ids on headings, so "#section" links work
+        .Use<WikiLinksAndTagsExtension>()   // [[wiki links]] and #tags
         .Build();
 
-    public static string ToHtml(string? markdown)
+    // Every [[wiki link]] comes out as "missing", since there are no titles to
+    // look it up in. Use the overload below to turn them into real links.
+    public static string ToHtml(string? markdown) => ToHtml(markdown, null);
+
+    // resolveNote turns a link's target title into the id of the note it means,
+    // or null when there is none. Build it with NoteLinkResolver.Create, so the
+    // preview follows the same rule as backlinks and the graph.
+    public static string ToHtml(string? markdown, Func<string, int?>? resolveNote)
     {
         if (string.IsNullOrEmpty(markdown))
             return "";
 
         var document = Markdown.Parse(markdown, Pipeline);
         MakeLinksSafe(document);
+        foreach (var link in document.Descendants<WikiLinkInline>())
+            link.NoteId = resolveNote?.Invoke(link.Target);
         return document.ToHtml(Pipeline);
     }
+
+    // Where a [[wiki link]] to a note goes.
+    public static string NoteUrl(int noteId) => $"/note/{noteId}";
+
+    // Where a #tag goes: "/tag/project/alpha". Each part between the slashes is
+    // percent-encoded on its own, so the slashes stay slashes.
+    public static string TagUrl(string tag) =>
+        "/tag/" + string.Join('/', tag.Split('/').Select(Uri.EscapeDataString));
 
     // DisableHtml() stops raw tags, but a markdown link like [x](javascript:alert(1))
     // is still valid markdown and would become a clickable script link. So after parsing,

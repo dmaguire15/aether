@@ -10,6 +10,9 @@ public sealed class OwnershipTests(TestDatabase db)
     private readonly FolderService folders = new(db);
     private readonly NoteService notes = new(db);
     private readonly TrashService trash = new(db);
+    private readonly SearchService search = new(db);
+    private readonly TagService tags = new(db);
+    private readonly LinkService links = new(db);
 
     [Fact]
     public async Task Lists_contain_only_the_callers_own_items()
@@ -99,5 +102,55 @@ public sealed class OwnershipTests(TestDatabase db)
         Assert.False(await trash.RestoreFolderAsync(bob, folder.Id));
         Assert.False(await trash.RestoreNoteAsync(bob, note.Id));
         Assert.Equal(2, (await trash.GetItemsAsync(alice)).Count);
+    }
+
+    [Fact]
+    public async Task Search_never_finds_another_users_notes()
+    {
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        await notes.CreateWithContentAsync(alice, null, "Secret plan", "the launch codes");
+        await notes.CreateWithContentAsync(bob, null, "Bob's plan", "nothing secret");
+
+        Assert.Empty(await search.SearchAsync(bob, "launch"));
+        Assert.Equal(["Bob's plan"], (await search.SearchAsync(bob, "plan")).Select(r => r.Title));
+        Assert.Equal(["Secret plan"], (await search.SearchAsync(alice, "plan")).Select(r => r.Title));
+    }
+
+    [Fact]
+    public async Task Another_users_tags_cannot_be_seen()
+    {
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        await notes.CreateWithContentAsync(alice, null, "Diary", "#private #shared");
+        await notes.CreateWithContentAsync(bob, null, "Bob's diary", "#shared");
+
+        Assert.Equal([new TagCount("shared", 1)], await tags.GetTagsAsync(bob));
+        Assert.Empty(await tags.GetNotesAsync(bob, "private"));
+        Assert.Equal(["Bob's diary"], (await tags.GetNotesAsync(bob, "shared")).Select(n => n.Title));
+        Assert.Equal(2, (await tags.GetTagsAsync(alice)).Count);
+    }
+
+    [Fact]
+    public async Task Links_never_cross_from_one_user_to_another()
+    {
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        // Both have a note called "Budget", and a note linking to that title.
+        var alicesBudget = await notes.CreateAsync(alice, null, "Budget");
+        var alicesLink = await notes.CreateWithContentAsync(alice, null, "Monday", "[[Budget]]");
+        var bobsBudget = await notes.CreateAsync(bob, null, "Budget");
+        var bobsLink = await notes.CreateWithContentAsync(bob, null, "Tuesday", "[[Budget]]");
+        // And Bob links to a title only Alice has.
+        await notes.CreateAsync(alice, null, "Alice only");
+        await notes.CreateWithContentAsync(bob, null, "Wednesday", "[[Alice only]]");
+
+        Assert.Equal([alicesLink.Id], (await links.GetBacklinksAsync(alice, alicesBudget.Id)).Select(n => n.Id));
+        Assert.Equal([bobsLink.Id], (await links.GetBacklinksAsync(bob, bobsBudget.Id)).Select(n => n.Id));
+        Assert.Empty(await links.GetBacklinksAsync(bob, alicesBudget.Id));
+
+        var bobsGraph = await links.GetGraphAsync(bob);
+        Assert.Equal(["Budget", "Tuesday", "Wednesday"], bobsGraph.Nodes.Select(n => n.Title));
+        Assert.Equal([new GraphEdge(bobsLink.Id, bobsBudget.Id)], bobsGraph.Edges);
     }
 }

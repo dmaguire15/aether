@@ -20,6 +20,9 @@ builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<FolderService>();
 builder.Services.AddScoped<NoteService>();
 builder.Services.AddScoped<TrashService>();
+builder.Services.AddScoped<SearchService>();
+builder.Services.AddScoped<TagService>();
+builder.Services.AddScoped<LinkService>();
 builder.Services.AddScoped<VaultState>();
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
@@ -45,6 +48,15 @@ builder.Services
 builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
+
+// One-time catch-up: notes written before tags and links were indexed get their
+// rows in note_tags and note_links. Does nothing once the index has rows, and
+// logs instead of throwing, so it can't stop the app from starting.
+using (var scope = app.Services.CreateScope())
+{
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+    await NoteIndex.BackfillAsync(dbFactory, app.Logger);
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

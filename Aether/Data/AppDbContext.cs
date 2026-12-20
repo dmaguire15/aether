@@ -2,6 +2,7 @@ using Aether.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Aether.Data;
 
@@ -13,6 +14,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<NoteTag> NoteTags => Set<NoteTag>();
+    public DbSet<NoteLink> NoteLinks => Set<NoteLink>();
+
+    // A collation that compares strings by their exact characters. Used for the
+    // tag and link columns, whose values C# has already tidied (lower case,
+    // trimmed). The database default treats many different strings as equal:
+    // "abc" and full-width "ａｂｃ", and most emoji with one another. Under it two
+    // tags or links that C# keeps apart would collide in the primary key, and
+    // the note's text would fail to save along with them.
+    private const string ExactCollation = "Latin1_General_100_BIN2";
+
+    // The same exact comparison on the C# side. EF Core's SQL Server provider
+    // compares string keys ignoring case unless told otherwise, so a link changed
+    // from [[note]] to [[Note]] would look like no change and never be saved.
+    private static readonly ValueComparer<string> ExactComparer = new(favorStructuralComparisons: false);
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -52,6 +68,43 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             note.HasIndex(n => new { n.UserId, n.FolderId, n.Title })
                 .IsUnique()
                 .HasFilter("[deleted_at] IS NULL");
+        });
+
+        // The tag and link rows belong to a note, and go when the note is
+        // deleted for good. The filters hide the rows of trashed notes, the same
+        // way the filter on Note hides the notes: without them a query on these
+        // tables would happily return rows of notes in the trash. (EF Core also
+        // warns at start-up when a filtered entity like Note is the required
+        // end of a relationship whose other end has no filter.)
+        builder.Entity<NoteTag>(tag =>
+        {
+            tag.HasKey(t => new { t.NoteId, t.Tag });
+            tag.Property(t => t.Tag)
+                .UseCollation(ExactCollation)
+                .Metadata.SetValueComparer(ExactComparer);
+
+            tag.HasOne(t => t.Note).WithMany()
+                .HasForeignKey(t => t.NoteId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            tag.HasQueryFilter(t => t.Note.DeletedAt == null);
+
+            // For "which notes carry this tag".
+            tag.HasIndex(t => t.Tag);
+        });
+
+        builder.Entity<NoteLink>(link =>
+        {
+            link.HasKey(l => new { l.SourceNoteId, l.TargetTitle });
+            link.Property(l => l.TargetTitle)
+                .UseCollation(ExactCollation)
+                .Metadata.SetValueComparer(ExactComparer);
+
+            link.HasOne(l => l.SourceNote).WithMany()
+                .HasForeignKey(l => l.SourceNoteId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            link.HasQueryFilter(l => l.SourceNote.DeletedAt == null);
         });
     }
 }
