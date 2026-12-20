@@ -3,7 +3,8 @@
 Last checked: 2026-12-20, against learn.microsoft.com and azure.microsoft.com.
 
 The facts most likely to go stale are: the Free (F1) App Service limits, the Azure SQL
-Database free offer's monthly allowance, the Azure free account terms, portal menu names
+Database free offer's monthly allowance, the Azure free account terms, Blob Storage prices
+(Stage 2.5 says on what date they were read), portal menu names
 (Microsoft renames blades often), and which .NET versions App Service offers. Every limit
 below links to the page it came from; re-check those pages if this document is more than a
 few months old. Anything marked **unverified** is something I could not confirm on an
@@ -17,6 +18,8 @@ official page: check it before relying on it.
   over HTTPS, signed in as you, with sign-up closed.
 - Your notes in an Azure SQL database that Azure backs up for you (seven days of
   point-in-time restore).
+- Uploaded files kept either on the web app's own disk (free) or in Azure Blob Storage
+  (pennies a month): your choice, laid out in [Stage 2.5](#25-choose-where-uploaded-files-live).
 - Aether installed as an app on your PC (its own window and taskbar icon) and on your iPhone
   home screen.
 - A total bill of $0, with two caveats you should understand before you start: the free
@@ -36,18 +39,72 @@ reopen them.
 | Start cost: **$0** | Nothing in this guide should create a billable resource. |
 | Sign-up: **`Registration:Open`**, false by default | To create your own account on the live site you switch it on, sign up, and switch it off straight away (Stage 5). |
 | Custom domain: **later, by moving to Azure Container Apps** | Only a short note in [Later](#later); this guide doesn't cover the move. |
-| Uploaded files: **Azure Blob Storage, in a later phase** | Not needed yet. |
+| Uploaded files: **where they live is open** | The app can now store uploads. Either the web app's own disk (free) or Azure Blob Storage (pennies). This one is **your decision**: Stage 2.5 lays out both. |
 | Migrations: **not applied when the app starts** | You apply them yourself, before deploying the code that needs them (Stage 3). |
 
 ## Before you deploy — code changes needed
 
-I read `Program.cs`, `appsettings*.json`, `Aether.csproj`, `launchSettings.json` and the
-account pages with production in mind.
+I read `Program.cs`, `appsettings*.json`, `Aether.csproj`, `launchSettings.json`, the
+account pages and, since the app learned to store uploaded files, the file storage code
+(`FileEndpoints.cs`, `FileStorageSetup.cs`, `LocalFileStorage.cs`,
+`AzureBlobFileStorage.cs`) with production in mind.
 
-**Required: none.** On the Windows App Service this guide uses, the app should start and
-work without code changes, provided you supply the connection string as configuration
-(Stage 2). That is the one setting that exists only in `appsettings.Development.json`
-today, so without it the app starts but fails on its first database call.
+**Required for uploading several files at once: one new file, already added.** For
+everything else the app should start and work without code changes on the Windows App Service this guide uses,
+provided you supply the connection string as configuration (Stage 2). That is the one
+setting that exists only in `appsettings.Development.json` today, so without it the app
+starts but fails on its first database call.
+
+**Done on 2026-12-20 (a new file, `Aether/web.config`): raise IIS's request size limit.** On Windows
+App Service your app runs behind IIS, and IIS's request filtering refuses any request body
+larger than `maxAllowedContentLength` **before the app sees it**. The default is 30,000,000
+bytes, "approximately 28.6MB"
+([IIS reference](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/requestfiltering/requestlimits/)).
+A request that goes over is rejected with HTTP 404.13
+([ASP.NET Core file uploads](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)).
+(That IIS page lists the same refusal as substatus `413.1` "Content Length Too Large"; the
+upload article says 404.13, so expect either.) A single 25 MB file fits, but
+`POST /api/v1/files` accepts up to 10 files of 25 MB in one request, about 251 MB, so a
+multi-file upload would fail. The endpoint raises ASP.NET Core's own limits for itself, but
+Microsoft is explicit that doing so "does **not** bypass the IIS module-level
+`maxAllowedContentLength` limit" (same article), so the IIS limit needs its own change.
+
+`Aether/web.config` (next to `Aether.csproj`) is already in the repo with this content,
+plus a comment explaining it. Nothing to do here except know it exists:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <system.webServer>
+    <security>
+      <requestFiltering>
+        <requestLimits maxAllowedContentLength="268435456" />
+      </requestFiltering>
+    </security>
+  </system.webServer>
+</configuration>
+```
+
+No change to `Aether.csproj` is needed. A `web.config` in the project is the starting point
+for the one `dotnet publish` generates: the SDK adds the ASP.NET Core Module settings and
+"doesn't modify IIS configuration settings in the file"
+([web.config reference](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/web-config?view=aspnetcore-10.0)).
+I checked this on a copy of the project: the published `web.config` contained the
+`requestLimits` line above plus the generated `<handlers>` and `<aspNetCore ...>` entries.
+Stage 4 repeats that check on your real publish. Locally, under Kestrel, the file is
+ignored.
+
+**Where 268435456 comes from:** 256 MiB. The endpoint's largest request is
+`MaxFileBytes × 10 + 1 MiB` = 10 × 26,214,400 + 1,048,576 = 263,192,576 bytes (the formula
+is in `FileEndpoints.cs`), so the limit must be at least that. If you ever raise
+`Storage:MaxFileBytes`, raise this number to match. The attribute is an unsigned integer
+([IIS reference](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/requestfiltering/requestlimits/));
+I did not find its maximum on that page.
+
+Also on the app's side, Microsoft documents a second 30,000,000-byte default,
+`IISServerOptions.MaxRequestBodySize`, for in-process hosting (same file-uploads article).
+The endpoint's own `RequestSizeLimit` setting overrides that one, so nothing more is
+needed for it.
 
 Things that are already right and why they matter:
 
@@ -117,6 +174,7 @@ Each of these is explained again where it first matters; this table is for comin
 | **Logical SQL server** | Not a VM: a named endpoint (`<name>.database.windows.net`) that holds logins, firewall rules and databases. You never patch it. |
 | **Serverless (compute tier)** | A database that scales its CPU up and down with load, bills per second of CPU use, and pauses itself when idle. |
 | **Firewall rule** | An allowed IP address range for the SQL server. Nothing can connect until a rule allows it. |
+| **Storage account / container** | A storage account is a named endpoint (`<name>.blob.core.windows.net`) that holds your Blob Storage data; a container inside it is like a top-level folder. Only needed if you pick Blob Storage in 2.5. |
 | **Microsoft Entra ID** | Microsoft's identity service (formerly Azure Active Directory). Your Azure sign-in is an Entra account. |
 | **Managed identity** | An Entra identity that Azure creates for a resource, such as your web app, so it can sign in to other Azure services without a password. |
 | **Azure CLI (`az`)** | The command-line tool for Azure. Anything in the portal can also be done with it. |
@@ -491,12 +549,207 @@ turns that prefix into `ConnectionStrings:DefaultConnection`, overriding anythin
 ([App Service connection strings](https://learn.microsoft.com/en-us/azure/app-service/configure-common#configure-connection-strings),
 [ASP.NET Core configuration](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-10.0)).
 
-**Don't add any other settings now.** In particular don't set `ASPNETCORE_ENVIRONMENT`:
+**Don't add any other settings now, apart from the file storage ones in 2.5.** In
+particular don't set `ASPNETCORE_ENVIRONMENT`:
 left unset, the app runs as Production, which is what you want. Never set it to
 `Development` on the live site, even though Microsoft's troubleshooting page suggests it
 for seeing detailed errors: it shows exception details to anyone, and (unless you make
 recommended change 1) it loads `appsettings.Development.json`, which opens sign-up.
 `Registration:Open` comes from `appsettings.json` (false) until Stage 5.
+
+### 2.5 Choose where uploaded files live
+
+**This one is your decision.** Aether keeps a file's name, owner and size in the database
+and the file's bytes in a separate store, chosen by the setting `Storage:Provider`. The
+database row holds only an opaque key. If you set nothing,
+the app uses `Local` with the folder `App_Data/files` inside the app's own folder, **which
+is the one choice that loses your files** (see below). So set one of the two routes now.
+
+The two settings both routes share, if you want to change them: `Storage__MaxFileBytes`
+(25 MB per file) and `Storage__UserQuotaBytes` (1 GB per user, trashed files included).
+
+#### Route A: the web app's own disk (free)
+
+`Storage__Provider` is `Local` (the default). The question is only which folder.
+
+**Which folders survive.** Microsoft's description of the Windows file system: the `%HOME%`
+directory (on Windows, `D:\home`) "maps to a content share in Azure Storage dedicated for
+that app", and because the files aren't stored locally "they're persistent across app
+restarts". `%SystemDrive%\local` is temporary and is **not** persistent across restarts
+([operating system functionality](https://learn.microsoft.com/en-us/azure/app-service/operating-system-functionality)).
+
+**Does a deployment wipe the default folder? Assume yes.** The default `App_Data/files`
+resolves to `D:\home\site\wwwroot\App_Data\files`, which is exactly where Stage 4's zip
+deploy unpacks your app. Microsoft says zip deployment unpacks into that path and lists
+"Deletion of files left over from a previous deployment" among its features
+([zip deploy](https://learn.microsoft.com/en-us/azure/app-service/deploy-zip)). Your zip
+has no `App_Data` folder in it, so by that description your uploads are "left over" and go.
+The page doesn't discuss uploaded data and I haven't run the experiment, so I can't say it
+would happen every time (**unverified**); the sensible assumption is that it would. Microsoft's
+own upload advice agrees: "Do **not** persist uploaded files in the same directory tree as
+the app" ([file uploads](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)).
+
+**The fix:** point the setting at a folder under `D:\home` but outside `site\wwwroot`. In
+**Settings** > **Environment variables** > **App settings** > **Add**:
+
+| Name | Value |
+| --- | --- |
+| `Storage__Provider` | `Local` |
+| `Storage__LocalPath` | `D:\home\data\aether-files` |
+
+then **Apply**, **Apply**, confirm. The app accepts an absolute path as it is
+(`FileStorageSetup.cs`) and creates the folder on the first upload. `data` isn't a folder
+App Service sets up; it's simply a new folder under the persistent `%HOME%`. CLI:
+
+```powershell
+az webapp config appsettings set --resource-group rg-aether --name <app-name> --settings Storage__Provider=Local "Storage__LocalPath=D:\home\data\aether-files"
+```
+
+**The limits, honestly:**
+
+- **1 GB, shared with everything else.** The Free tier's storage is 1 GB for the whole app
+  ([limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits)):
+  the app itself (about 86 MB published), logs and your uploads. When the **Filesystem**
+  quota is exceeded, "any write operation fails", including writes to logs
+  ([quotas](https://learn.microsoft.com/en-us/azure/app-service/web-sites-monitor)). Aether's
+  own per-user quota (1 GB) is bigger than the room you actually have, so lower it, for
+  example `Storage__UserQuotaBytes` = `734003200` (700 MB), so the app refuses an upload
+  before the disk fills.
+- **No backups.** Scheduled backups aren't available on Free (see
+  [What the free tier costs you](#app-service-free-f1)), so a deleted or corrupted folder is
+  gone. Backups below explains the manual copy.
+- **One machine.** On Free there is a single instance, so it doesn't matter today.
+  (Microsoft says that under `%HOME%`, if an app runs on several instances, they all see the
+  same files, so a later scale-out wouldn't split your uploads; the temporary
+  `%SystemDrive%\local` is the one that isn't shared. Source: the same
+  [operating system page](https://learn.microsoft.com/en-us/azure/app-service/operating-system-functionality).)
+- **Downloads count against bandwidth.** Aether streams every download through the app, and
+  the Free tier caps **outgoing** bandwidth at 165 MB a day
+  ([quotas](https://learn.microsoft.com/en-us/azure/app-service/web-sites-monitor)); over it,
+  the whole app returns 403 until midnight UTC. That is true of both routes.
+
+#### Route B: Azure Blob Storage (pennies a month)
+
+Blob Storage is Azure's file store for "objects". Aether keeps one blob per file, in one
+**private** container. The app creates that container itself the first time it needs it
+(`AzureBlobFileStorage.cs` calls `CreateIfNotExistsAsync` with no public access), so you
+**don't** create a container by hand; you create the storage account and give the app its
+connection string.
+
+**What it costs.** Prices are per the
+[Blob Storage pricing page](https://azure.microsoft.com/en-us/pricing/details/storage/blobs/),
+whose price cells didn't render for me, so I read the same figures from Microsoft's public
+Azure Retail Prices API (`prices.azure.com/api/retail/prices`, service "Storage", product
+"General Block Blob v2", SKU "Hot LRS") on **2026-12-20**, in US dollars:
+
+| | West Europe | East US |
+| --- | --- | --- |
+| Data stored, hot LRS, per GB-month (first 50 TB) | $0.0196 | $0.0208 |
+| Write operations, per 10,000 | $0.054 | $0.05 |
+| Read operations, per 10,000 | $0.0043 | $0.004 |
+
+So **5 GB costs about $0.10 a month** ($0.098 in West Europe, $0.104 in East US), and
+**20 GB about $0.40**. Operations are pennies: Aether uploads in 4 MB pieces
+(`AzureBlobFileStorage.cs`), so a 25 MB file is roughly 8 write operations, and 1,000
+such files cost about 4 cents in writes. With Aether's default 1 GB quota, one user can't
+store more than about 2 cents' worth. Other regions differ; check the page for yours. I did
+not look up data-transfer (egress) prices; the 165 MB/day bandwidth cap on the web app
+limits downloads to a few GB a month regardless.
+
+**The free allowance.** The Azure free account's list of 12-month free services doesn't
+include Blob Storage on the page I could read
+([Azure free account](https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account)),
+and the dedicated [free services](https://azure.microsoft.com/en-us/pricing/free-services)
+page didn't render its list for me. A web search summary says the first-12-months
+allowance is 5 GB of locally redundant hot block storage with 20,000 reads and 10,000
+writes a month, for new Azure customers only. I couldn't confirm that from a page I read in
+full, so treat it as **unverified**, and don't plan around it. **After the 12 months**,
+Microsoft says services you still use "continue to run and you'll be billed for them at
+pay-as-you-go rates" (free account page), which for you is the table above. The Stage 0
+budget (1 in your currency) won't fire at a few cents; it will if the storage ever passes
+about 50 GB, or anything else bills.
+
+**Steps.** Sources: [create a storage account](https://learn.microsoft.com/en-us/azure/storage/common/storage-account-create),
+[manage access keys](https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage).
+(I didn't verify the CLI flags for creating a storage account, so this part is portal-only.)
+
+1. Portal search: **Storage accounts** > **Create**.
+2. **Basics** tab:
+   - **Resource group**: `rg-aether`. **Region**: the same region as the web app.
+   - **Storage account name**: 3 to 24 characters, lowercase letters and numbers only, unique
+     across Azure, for example `aetherfiles<digits>`.
+   - **Preferred storage type**: **Blob storage or Azure Data Lake Storage Gen 2**.
+   - **Performance**: **Standard**. **Redundancy**: **Locally-redundant storage (LRS)**, the
+     cheapest: it keeps copies in one data centre only. (The exact wording of the option in
+     today's wizard is **unverified**; pick the one that says LRS. A geo-redundant option
+     replicates to another region and costs more.)
+3. **Advanced** tab:
+   - Leave **Enable hierarchical namespace** off, and SFTP and NFS off.
+   - **Access tier**: **Hot** (the default).
+   - Under **Security**, untick **Allow enabling anonymous access on individual
+     containers**. Microsoft recommends this for security, and Aether never needs anonymous
+     reads: every download goes through its own signed-in endpoint.
+   - Leave **Enable storage account key access** ticked. It's the default, and the app signs
+     in with the key in the connection string. (Microsoft recommends Entra ID with managed
+     identities instead; Aether doesn't support that yet, the same trade-off as for the
+     database.)
+4. **Networking** tab: leave the defaults. You can't narrow access to the web app on the Free
+   tier (its outbound addresses are shared), so the key is what protects the data.
+5. **Review + create** > **Create**, then **Go to resource**.
+6. Left menu, **Security + networking** > **Access keys** > **Show keys**. Under **key1**,
+   next to **Connection string**, select **Copy**. Treat it like a password: anyone with it
+   has full access to every file. Put it in your password manager.
+7. Web app > **Settings** > **Environment variables** > **App settings** > **Add**, three
+   times:
+
+   | Name | Value |
+   | --- | --- |
+   | `Storage__Provider` | `AzureBlob` |
+   | `Storage__Azure__ConnectionString` | the connection string you copied |
+   | `Storage__Azure__Container` | `files` |
+
+   The third is optional: `files` is the default. Use **App settings**, **not**
+   **Connection strings**: that tab's values arrive under `ConnectionStrings:<name>` (Stage 2.4
+   shows how), and the app reads `Storage:Azure:ConnectionString`, a plain setting.
+   **Apply**, **Apply**, confirm the restart. If the connection string is missing the app
+   refuses to start and says which setting to fix (`FileStorageSetup.cs`); that shows as the
+   500.30 in [problem 1](#1-http-error-50030--aspnet-core-app-failed-to-start).
+8. After Stage 6's upload check, the storage account's **Data storage** > **Containers**
+   should list `files`, which the app created.
+
+**Never commit the connection string** or put it in `appsettings.json`.
+
+#### Which one, and moving later
+
+**My recommendation: Blob Storage.** It costs about 2 cents a month at Aether's default
+quota and about 10 cents for 5 GB, survives every deployment without a special folder, can't
+fill the web app's 1 GB disk, and keeps uploads out of the app's quota and its failure
+modes. The costs are one more resource to manage, a key to guard, and "$0" becoming "a few
+cents". If an exact $0 matters more to you than any of that, Route A is a fine choice for a
+small vault, **provided** you use the `D:\home\data\...` path and keep a manual copy
+(Backups). It's your call.
+
+**Switching later is a copy, not a conversion.** The database row stores only the key
+`{userId}/{fileId}`, and both stores use that key unchanged: the disk store writes the file
+`<root>\{userId}\{fileId}`, the blob store names the blob `{userId}/{fileId}`
+(`IFileStorage.cs`, `LocalFileStorage.cs`, `AzureBlobFileStorage.cs`). So copy the
+contents of the folder into the container root, then change the settings:
+
+```powershell
+azcopy copy 'C:\temp\aether-files\*' 'https://<storage-account>.blob.core.windows.net/files' --recursive --exclude-pattern '*.tmp'
+```
+
+(`*.tmp` are half-written leftovers the disk store may leave; no key ends in `.tmp`.) The
+`azcopy copy` syntax with a trailing `\*` and `--recursive` is from Microsoft's
+[upload with AzCopy](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-blobs-upload)
+page, which also covers signing in. AzCopy writes into a container that already exists, so
+for the copy you have to create `files` first: in the portal, **Data storage** >
+**Containers** > **+ Container**, with **Public access level** left at private, or with
+`azcopy make 'https://<storage-account>.blob.core.windows.net/files'` (same page). Getting
+the files out of `D:\home\data\aether-files` onto your PC: the Kudu file browser, or a
+download of that folder; whether Kudu offers a one-click zip of a large folder is
+**unverified**. Copy first, switch the settings second, and check a few downloads before
+deleting the originals.
 
 ---
 
@@ -581,6 +834,17 @@ runtime patching yourself.
 
    (Starting from an empty folder matters: leftovers from an older publish would end up in
    the zip.)
+
+   Before zipping, check that the upload size limit from
+   [Before you deploy](#before-you-deploy--code-changes-needed) made it into the published
+   `web.config`:
+
+   ```powershell
+   Select-String -Path "$out\web.config" -Pattern maxAllowedContentLength
+   ```
+
+   It should print the `requestLimits` line. If it prints nothing, `Aether\web.config` is
+   missing or wasn't saved, and multi-file uploads will fail.
 
 3. Deploy:
 
@@ -667,6 +931,19 @@ Work through these in order. Each one checks a specific piece of the setup.
    alert rule on **Free amount remaining**, at no cost, for example when it drops below
    10,000 vCore seconds (10%)
    ([free tier: track usage](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier)).
+8. **Uploading one file.** In Aether's Files page, upload a small file (an image or a PDF
+   of a few hundred KB). It should appear in the list and open again. If you chose Blob
+   Storage, the storage account's **Data storage** > **Containers** now lists `files`.
+9. **Uploading several files at once.** Select **at least three files totalling more than
+   30 MB** (for example three 12 MB files) in one go. All three should be stored. This is
+   the check for the IIS limit: if it fails with "413", "404.13" or "Not Found", the
+   `web.config` change didn't reach the server (see
+   [problem 9](#9-an-upload-fails-with-413-or-40413)). A single 25 MB file alone doesn't
+   test it, because that fits under IIS's default.
+10. **Files survive a deployment.** Redeploy (Stage 4 again, or at least
+    `az webapp deploy ...` with the same zip), then open the file from step 8. It should
+    still open. On the disk route this is the check that proves `Storage__LocalPath` points
+    outside `wwwroot`; do it **before** you upload anything you care about.
 
 ---
 
@@ -865,7 +1142,9 @@ daily CPU and bandwidth quotas reset at midnight UTC. Going over the memory quot
 app temporarily
 ([quotas](https://learn.microsoft.com/en-us/azure/app-service/web-sites-monitor),
 [limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits)).
-Check **App Service plan** > **Quotas** to see which one you hit.
+Check **App Service plan** > **Quotas** to see which one you hit. Opening and downloading
+uploaded files counts toward the bandwidth quota, so a big download can use up most of a
+day's 165 MB on its own.
 
 For one person this is unlikely. A first visit downloads roughly 250 KB of compressed
 scripts and styles (measured from a local build; mostly the editor and the Blazor script),
@@ -891,6 +1170,47 @@ Not expected on Windows. It means the app thinks every request is plain HTTP and
 redirecting to HTTPS. Add the app setting `ASPNETCORE_FORWARDEDHEADERS_ENABLED` = `true`
 ([proxy docs](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0#forward-the-scheme-for-linux-and-non-iis-reverse-proxies)).
 
+### 9. An upload fails with 413 or 404.13
+
+Uploading **one** file works but several at once fail, with the browser's developer tools
+(F12 > **Network**) showing the `POST /api/v1/files` request as **413** or **404**
+(IIS's own documentation lists substatus `413.1`, "Content Length Too Large", for this
+refusal; the ASP.NET Core article calls it 404.13): IIS's request limit
+(`maxAllowedContentLength`, default about 28.6 MB) refused the request before Aether saw
+it. Microsoft documents the 404.13 symptom
+([file uploads](https://learn.microsoft.com/en-us/aspnet/core/mvc/models/file-uploads?view=aspnetcore-10.0)).
+Check, in this order:
+
+1. `Aether\web.config` exists and contains the `requestLimits` line from
+   [Before you deploy](#before-you-deploy--code-changes-needed).
+2. The published `web.config` has it (the `Select-String` check in Stage 4), and you
+   redeployed after adding it.
+3. On the server: Kudu > **Debug console** > **CMD**, then
+   `type d:\home\site\wwwroot\web.config`. It should show the same line. If you edited
+   `web.config` in Kudu earlier (problem 1) the next deployment replaced your edit, but the
+   limit comes from the project's file, so it returns with every deployment.
+4. The value is at least `Storage:MaxFileBytes` × 10 + 1 MiB (263,192,576 bytes for the
+   default 25 MB).
+
+If a **single** file is refused with Aether's own message, such as "too large" or over
+quota, that is the app's rule (25 MB per file, 1 GB per user), not IIS.
+
+### 10. Uploaded files disappear after a deployment, or an upload fails with a disk error
+
+- **Gone after deploying, on the disk route:** `Storage__LocalPath` isn't set, so files went
+  into `D:\home\site\wwwroot\App_Data\files`, which zip deploy overwrites (Stage 2.5).
+  Check in Kudu: `dir d:\home\site\wwwroot\App_Data` and `dir d:\home\data`. Files that were
+  there are not recoverable from Azure on the Free tier (no backups). Set
+  `Storage__LocalPath` as in 2.5 and re-upload from your own copies. Rows still showing in
+  the Files list but failing to open mean the database remembers files whose bytes are gone;
+  delete them in the app and upload them again.
+- **Gone after switching to Blob Storage:** switching providers doesn't move anything. The
+  database still lists the old files, but the container doesn't hold them. Copy them across
+  as described at the end of 2.5, or switch back.
+- **Upload fails and the web app also stops logging:** the web app's 1 GB disk is full on
+  the disk route (Filesystem quota: "any write operation fails"). Check **App Service
+  plan** > **Quotas**, delete files, and lower `Storage__UserQuotaBytes`.
+
 ---
 
 ## What the free tier costs you
@@ -905,7 +1225,7 @@ know them so nothing surprises you.
 | Price | Free ("Except for Free tier, an App Service plan carries a charge") | [pricing](https://azure.microsoft.com/en-us/pricing/details/app-service/windows/) |
 | CPU | 60 CPU minutes per day, and at most 3 CPU minutes in any 5 minutes, on shared machines | [limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits), [pricing](https://azure.microsoft.com/en-us/pricing/details/app-service/windows/) |
 | Memory | 1 GB | same |
-| Storage | 1 GB (your app's publish output is about 83 MB) | same |
+| Storage | 1 GB, shared by the app (its publish output is about 86 MB), logs and, on the disk route, your uploaded files. Writes fail once it's full | same, [quotas](https://learn.microsoft.com/en-us/azure/app-service/web-sites-monitor) |
 | Bandwidth | 165 MB per day | [limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits), [quotas](https://learn.microsoft.com/en-us/azure/app-service/web-sites-monitor) |
 | WebSockets | 5 concurrent per instance | [limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits) |
 | Instances | 1, shared | same |
@@ -930,6 +1250,19 @@ know them so nothing surprises you.
 The compute allowance only drains while the database is awake, which is why leaving SSMS
 connected matters. 100,000 vCore seconds is about 27.8 vCore-hours a month.
 
+### Azure Blob Storage (only if you choose it in Stage 2.5)
+
+Not free, but close to it. Prices read on 2026-12-20 for hot, locally redundant block blob
+storage (full table and sources in [2.5](#25-choose-where-uploaded-files-live)):
+
+| Item | Value |
+| --- | --- |
+| Data stored | $0.0196 per GB-month in West Europe, $0.0208 in East US: about **$0.10 a month for 5 GB** |
+| Operations | About $0.054 per 10,000 writes and $0.0043 per 10,000 reads (West Europe): cents |
+| Free allowance | A web search summary says 5 GB for the first 12 months, for new customers; **unverified**, and not on the free-account page I could read |
+| After the first year | Pay-as-you-go rates |
+| Redundancy | LRS: copies in one data centre, no second region |
+
 ### Making sure nothing bills you
 
 Said carefully, because this is where people get caught:
@@ -945,7 +1278,10 @@ Said carefully, because this is where people get caught:
   database has the free offer with **Auto-pause the database until next month**, and you
   create nothing else. The things that would cost money are: choosing a paid App Service
   plan, choosing "Continue using database for additional charges", restoring a backup (see
-  below), or adding Application Insights, storage accounts or other extras.
+  below), or adding Application Insights or other extras. **The one exception is a storage
+  account, if you choose Blob Storage in Stage 2.5:** it is a deliberate, billable resource
+  (about 10 cents a month for 5 GB). It only grows as you upload, and the budget below will tell you if it ever reaches 1 in your currency. If you
+  choose the disk route, don't create a storage account.
 - **The budget from Stage 0** is your tripwire. It alerts; it doesn't stop anything, and it
   can be a day late.
 - **To stop everything at once**, delete the `rg-aether` resource group.
@@ -982,6 +1318,30 @@ for backup and restore". For a personal notes app, a monthly export kept off Azu
 a sensible second copy. (The portal's own **Export** button needs a storage account, which
 isn't free.)
 
+### Uploaded files
+
+The database backups above cover the file **list** (names, folders, sizes), **not the
+files' contents**. Those live in whichever store you chose in 2.5, and that store needs its
+own copy.
+
+- **Disk route:** there is no backup. Scheduled backups aren't available on Free
+  ([limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits)).
+  Keep the originals of anything you care about, or periodically download
+  `D:\home\data\aether-files` through Kudu's file browser (**Development Tools** >
+  **Advanced Tools** > **Go** > **Debug console**).
+- **Blob route:** LRS keeps copies in one data centre, which protects against a disk
+  failing, not against you deleting a file. Microsoft's answer is **blob soft delete**,
+  which keeps deleted or overwritten blobs for 1 to 365 days (it recommends at least 7) so
+  they can be undeleted; deleted data is billed at the normal rate until the period ends
+  ([soft delete](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview)).
+  Whether new accounts have it switched on by default, and the portal page where you set
+  it (it's under the storage account's data-protection settings), I couldn't confirm: check
+  the account. It doesn't protect against deleting the whole container or account. For a
+  second copy off Azure, download everything with AzCopy:
+  `azcopy copy 'https://<storage-account>.blob.core.windows.net/files' 'C:\backups\aether' --recursive`
+  ([download with AzCopy](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-blobs-download)).
+  Restoring is the same command the other way (see 2.5).
+
 ---
 
 ## Later
@@ -993,8 +1353,12 @@ isn't free.)
   Protection keys stored somewhere shared (Blob Storage), and session affinity switched on
   ([Blazor hosting: Container Apps](https://learn.microsoft.com/en-us/aspnet/core/blazor/host-and-deploy/server/?view=aspnetcore-10.0#azure-container-apps)).
   That migration is a separate piece of work.
-- **Uploaded files: Azure Blob Storage.** Not needed yet; it arrives with the files phase
-  ([Blob Storage introduction](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction)).
+- **Uploaded files, if you started on the disk:** move to Azure Blob Storage when the 1 GB
+  disk gets tight or you want soft delete. It's a copy, described at the end of
+  [Stage 2.5](#25-choose-where-uploaded-files-live). A **managed identity** for Blob Storage
+  instead of the connection string key would be a code change (Aether reads a connection
+  string today); Microsoft recommends it
+  ([manage access keys](https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage)).
 - **GitHub Actions.** The next step after deploying by hand: a workflow that builds, runs
   the tests, publishes and zip-deploys on every push to `main`. Use OpenID Connect so no
   Azure secret is stored in GitHub, which Microsoft recommends

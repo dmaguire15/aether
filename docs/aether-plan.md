@@ -180,12 +180,24 @@ From here on you are using it daily, which is the best guide to what phase comes
 
 ### Phase 3 — Search, tags, links, graph
 
-- [ ] Search across note titles and text. Start with a simple `LIKE` query; move to SQL
+Done 2026-12-20, on branch `update/phase-3-search-links`.
+
+- [x] Search across note titles and text. Uses a simple `LIKE` query; move to SQL
       Server full-text search when it gets slow
-- [ ] `#tags`: parsed on save, tag list in the sidebar, filter by tag
-- [ ] `[[Wiki links]]`: parsed on save, clickable in the rendered view, autocomplete in the editor
-- [ ] Backlinks panel (nearly free once `note_links` exists)
-- [ ] Graph view: notes as dots, links as lines, drawn with a JavaScript graph library
+- [x] `#tags`: parsed on save, tag list in the sidebar, a page per tag (`/tag/...`).
+      Nested tags (`#project/aether`) are supported
+- [x] `[[Wiki links]]`: parsed on save, clickable in the rendered view, autocomplete in the
+      editor. Clicking a link to a note that doesn't exist yet creates it
+- [x] Backlinks panel ("Linked from") under each note
+- [x] Graph view at `/graph`: notes as dots, links as lines, drawn with the `force-graph`
+      JavaScript library
+
+Known gaps, not yet scheduled:
+
+- Renaming a note doesn't rewrite the `[[links]]` that point at it; they become links to a
+  missing note
+- A note whose title contains `#` can't be linked to
+- The graph takes a few seconds to settle on screen
 
 ### Phase 4 — Files
 
