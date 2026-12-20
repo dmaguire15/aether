@@ -11,14 +11,15 @@ using Aether.Models;
 
 namespace Aether.Services;
 
-// [[Wiki links]] and #tags, taught to Markdig as two more kinds of inline element
-// (like **bold** or `code`). Because they are part of the parse, Markdig itself
-// keeps them out of code spans and code blocks, and the preview (MarkdownRenderer)
-// and the index (MarkdownScanner) can't disagree: both read the same parse.
+// [[Wiki links]], #tags and ![[embedded files]], taught to Markdig as three more
+// kinds of inline element (like **bold** or `code`). Because they are part of
+// the parse, Markdig itself keeps them out of code spans and code blocks, and
+// the preview (MarkdownRenderer) and the index (MarkdownScanner) can't disagree:
+// both read the same parse.
 //
-// The pieces: two inline classes (what was found), two parsers (how to find it),
-// two renderers (how it becomes HTML), and the extension that plugs them into
-// the pipeline.
+// The pieces: three inline classes (what was found), three parsers (how to find
+// it), three renderers (how it becomes HTML), and the extension that plugs them
+// into the pipeline.
 
 /// <summary>
 /// A wiki link: <c>[[Target]]</c>, <c>[[Target|shown text]]</c>, <c>[[Target#Heading]]</c>
@@ -44,6 +45,28 @@ public sealed class WikiLinkInline : LeafInline
     public int? NoteId { get; set; }
 }
 
+/// <summary>
+/// An embedded file: <c>![[photo.jpg]]</c> or <c>![[photo.jpg|alt text]]</c>.
+/// An image is shown in the note; any other file becomes a link to it.
+/// </summary>
+public sealed class FileEmbedInline : LeafInline
+{
+    // The file name: everything before any '|', trimmed. Unlike a wiki link,
+    // '#' is part of the name: "Invoice #3.pdf" is a fine file name.
+    public required string Target { get; init; }
+
+    // The part after '|', trimmed; null when there is none. An image's alt
+    // text, or another file's link text.
+    public string? Alt { get; init; }
+
+    // Exactly as typed, "!" and brackets included.
+    public required string Source { get; init; }
+
+    // Filled in by MarkdownRenderer just before rendering: the file the name
+    // resolves to, or null when there is no such file.
+    public FileSummary? File { get; set; }
+}
+
 /// <summary>A tag: <c>#project/alpha</c>.</summary>
 public sealed class TagInline : LeafInline
 {
@@ -66,30 +89,10 @@ internal sealed class WikiLinkParser : InlineParser
     // the same text, so a failed [[...]] ends up as ordinary text, as typed.
     public override bool Match(InlineProcessor processor, ref StringSlice slice)
     {
-        if (slice.PeekChar() != '[')
-            return false;
-
-        // Look for the closing "]]" on the same line. Any other bracket on the
-        // way means it isn't a wiki link: they don't nest. (slice.End is the
-        // index of the last character, not one past it.)
         var text = slice.Text;
-        var contentStart = slice.Start + 2;
-        var close = -1;
-        for (var i = contentStart; i <= slice.End; i++)
-        {
-            var c = text[i];
-            if (c == ']' && i < slice.End && text[i + 1] == ']')
-            {
-                close = i;
-                break;
-            }
-            if (c is '[' or ']' or '\n' or '\r')
-                return false;
-        }
-        if (close < 0)
+        if (!DoubleBrackets.TryRead(text, slice.Start, slice.End, out var inside, out var lastBracket))
             return false;
 
-        var inside = text[contentStart..close];
         var pipe = inside.IndexOf('|');
         var beforePipe = pipe < 0 ? inside : inside[..pipe];
         var shown = pipe < 0 ? "" : inside[(pipe + 1)..].Trim();
@@ -101,7 +104,6 @@ internal sealed class WikiLinkParser : InlineParser
         if (target.Length == 0)
             return false;
 
-        var lastBracket = close + 1;
         var start = processor.GetSourcePosition(slice.Start, out var line, out var column);
         processor.Inline = new WikiLinkInline
         {
@@ -115,6 +117,76 @@ internal sealed class WikiLinkParser : InlineParser
         };
         slice.Start = lastBracket + 1;
         return true;
+    }
+}
+
+// Finds ![[...]]. Runs before Markdig's own link parser, which also starts at
+// '!' (for ![an image](url)); when this says "not mine", that one gets its turn.
+internal sealed class FileEmbedParser : InlineParser
+{
+    public FileEmbedParser()
+    {
+        OpeningCharacters = ['!'];
+    }
+
+    public override bool Match(InlineProcessor processor, ref StringSlice slice)
+    {
+        // The '!' is at slice.Start; the "[[" must follow straight away.
+        var text = slice.Text;
+        if (!DoubleBrackets.TryRead(text, slice.Start + 1, slice.End, out var inside, out var lastBracket))
+            return false;
+
+        var pipe = inside.IndexOf('|');
+        var target = (pipe < 0 ? inside : inside[..pipe]).Trim();
+        var alt = pipe < 0 ? "" : inside[(pipe + 1)..].Trim();
+
+        // ![[]], ![[ ]], ![[|x]]: no file named, so not an embed.
+        if (target.Length == 0)
+            return false;
+
+        var start = processor.GetSourcePosition(slice.Start, out var line, out var column);
+        processor.Inline = new FileEmbedInline
+        {
+            Target = target,
+            Alt = alt.Length == 0 ? null : alt,
+            Source = text[slice.Start..(lastBracket + 1)],
+            Span = new SourceSpan(start, processor.GetSourcePosition(lastBracket)),
+            Line = line,
+            Column = column,
+        };
+        slice.Start = lastBracket + 1;
+        return true;
+    }
+}
+
+internal static class DoubleBrackets
+{
+    // Reads "[[...]]" whose first '[' is at `open`: gives the text between the
+    // brackets and the index of the last ']'. The closing "]]" must be on the
+    // same line, and any other bracket on the way means no match: they don't
+    // nest. `end` is the index of the last character that may be read
+    // (StringSlice.End, which is the last character, not one past it).
+    public static bool TryRead(string text, int open, int end, out string inside, out int lastBracket)
+    {
+        inside = "";
+        lastBracket = -1;
+        if (open + 1 > end || text[open] != '[' || text[open + 1] != '[')
+            return false;
+
+        var contentStart = open + 2;
+        for (var i = contentStart; i <= end; i++)
+        {
+            var c = text[i];
+            if (c == ']' && i < end && text[i + 1] == ']')
+            {
+                inside = text[contentStart..i];
+                lastBracket = i + 1;
+                return true;
+            }
+            if (c is '[' or ']' or '\n' or '\r')
+                return false;
+        }
+        return false;
     }
 }
 
@@ -235,6 +307,51 @@ internal sealed class WikiLinkRenderer : HtmlObjectRenderer<WikiLinkInline>
     }
 }
 
+internal sealed class FileEmbedRenderer : HtmlObjectRenderer<FileEmbedInline>
+{
+    protected override void Write(HtmlRenderer renderer, FileEmbedInline embed)
+    {
+        var label = embed.Alt ?? embed.Target;
+
+        // Inside an image's alt text: only the words.
+        if (!renderer.EnableHtmlForInline)
+        {
+            renderer.WriteEscape(label);
+            return;
+        }
+
+        // The name and the alt text are the user's; WriteEscape turns their
+        // < > & " into entities, so they stay text, inside or outside the
+        // attribute. The address is built from the file's GUID only.
+        if (embed.File is not { } file)
+        {
+            // The name, not the alt text: it says which file is missing.
+            renderer.Write("<span class=\"embed missing\" title=\"No file with this name yet\">");
+            renderer.WriteEscape(embed.Target);
+            renderer.Write("</span>");
+        }
+        else if (FileTypes.IsRasterImage(file.MimeType))
+        {
+            // loading="lazy": a long note full of photos only fetches the ones
+            // scrolled into view.
+            renderer.Write("<img class=\"embed\" src=\"")
+                .Write(MarkdownRenderer.FileUrl(file.Id))
+                .Write("\" alt=\"");
+            renderer.WriteEscape(label);
+            renderer.Write("\" loading=\"lazy\">");
+        }
+        else
+        {
+            // A new tab, so opening a PDF doesn't replace the app.
+            renderer.Write("<a class=\"file-link\" href=\"")
+                .Write(MarkdownRenderer.FileUrl(file.Id))
+                .Write("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+            renderer.WriteEscape(label);
+            renderer.Write("</a>");
+        }
+    }
+}
+
 internal sealed class TagRenderer : HtmlObjectRenderer<TagInline>
 {
     protected override void Write(HtmlRenderer renderer, TagInline tag)
@@ -256,15 +373,21 @@ internal sealed class TagRenderer : HtmlObjectRenderer<TagInline>
     }
 }
 
-/// <summary>Adds [[wiki links]] and #tags to a Markdig pipeline.</summary>
+/// <summary>Adds [[wiki links]], #tags and ![[embedded files]] to a Markdig pipeline.</summary>
 public sealed class WikiLinksAndTagsExtension : IMarkdownExtension
 {
     public void Setup(MarkdownPipelineBuilder pipeline)
     {
+        // Both go before Markdig's link parser, which also claims '[' and '!'.
         if (!pipeline.InlineParsers.Contains<WikiLinkParser>()
             && !pipeline.InlineParsers.InsertBefore<LinkInlineParser>(new WikiLinkParser()))
         {
             pipeline.InlineParsers.Add(new WikiLinkParser());
+        }
+        if (!pipeline.InlineParsers.Contains<FileEmbedParser>()
+            && !pipeline.InlineParsers.InsertBefore<LinkInlineParser>(new FileEmbedParser()))
+        {
+            pipeline.InlineParsers.Add(new FileEmbedParser());
         }
         pipeline.InlineParsers.AddIfNotAlready<TagParser>();
 
@@ -277,6 +400,7 @@ public sealed class WikiLinksAndTagsExtension : IMarkdownExtension
         if (renderer is HtmlRenderer html)
         {
             html.ObjectRenderers.AddIfNotAlready<WikiLinkRenderer>();
+            html.ObjectRenderers.AddIfNotAlready<FileEmbedRenderer>();
             html.ObjectRenderers.AddIfNotAlready<TagRenderer>();
         }
     }
@@ -284,19 +408,24 @@ public sealed class WikiLinksAndTagsExtension : IMarkdownExtension
     // Markdig parses the text of a [normal link](url) before it knows it is a
     // link, so "[see #ideas](https://x.com)" would put a tag link inside the
     // link: a link in a link, which HTML doesn't allow. The same goes for an
-    // image's alt text. After the parse we turn any such tag or wiki link back
-    // into the text it was typed as. This runs as part of every parse, so the
-    // index doesn't count those either.
+    // image's alt text. After the parse we turn any such tag, wiki link or
+    // embed back into the text it was typed as. This runs as part of every
+    // parse, so the index doesn't count those either.
     private static void TurnBackIntoTextInsideLinks(MarkdownDocument document)
     {
         var inside = document.Descendants<LeafInline>()
-            .Where(inline => inline is WikiLinkInline or TagInline
+            .Where(inline => inline is WikiLinkInline or TagInline or FileEmbedInline
                 && inline.FirstParentOfType<LinkInline>() is not null)
             .ToList();
 
         foreach (var inline in inside)
         {
-            var typed = inline is WikiLinkInline link ? link.Source : "#" + ((TagInline)inline).Written;
+            var typed = inline switch
+            {
+                WikiLinkInline link => link.Source,
+                FileEmbedInline embed => embed.Source,
+                _ => "#" + ((TagInline)inline).Written,
+            };
             inline.ReplaceBy(new LiteralInline(typed) { Span = inline.Span, Line = inline.Line, Column = inline.Column });
         }
     }

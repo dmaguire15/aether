@@ -16,6 +16,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<NoteTag> NoteTags => Set<NoteTag>();
     public DbSet<NoteLink> NoteLinks => Set<NoteLink>();
+    public DbSet<StoredFile> Files => Set<StoredFile>();
 
     // A collation that compares strings by their exact characters. Used for the
     // tag and link columns, whose values C# has already tidied (lower case,
@@ -68,6 +69,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             note.HasIndex(n => new { n.UserId, n.FolderId, n.Title })
                 .IsUnique()
                 .HasFilter("[deleted_at] IS NULL");
+        });
+
+        // Same shape as notes: owned by a user, optionally in a folder, hidden
+        // from normal queries while in the trash.
+        builder.Entity<StoredFile>(file =>
+        {
+            file.HasQueryFilter(f => f.DeletedAt == null);
+
+            file.HasOne<AppUser>().WithMany()
+                .HasForeignKey(f => f.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            file.HasOne<Folder>().WithMany()
+                .HasForeignKey(f => f.FolderId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // No two live files with the same name in the same folder. Files and
+            // notes are checked separately, so a note "Plan" and a file "Plan.pdf"
+            // can sit side by side (see FileService for the one case that will
+            // matter later).
+            file.HasIndex(f => new { f.UserId, f.FolderId, f.Name })
+                .IsUnique()
+                .HasFilter("[deleted_at] IS NULL");
+
+            // For adding up a user's storage. That sum counts trashed files too,
+            // which the filtered index above leaves out, so it can't serve it.
+            file.HasIndex(f => f.UserId)
+                .IncludeProperties(f => f.SizeBytes);
         });
 
         // The tag and link rows belong to a note, and go when the note is

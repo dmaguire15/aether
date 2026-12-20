@@ -1,7 +1,10 @@
+using Aether.Api;
 using Aether.Components;
 using Aether.Data;
 using Aether.Models;
 using Aether.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +27,16 @@ builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<TagService>();
 builder.Services.AddScoped<LinkService>();
 builder.Services.AddScoped<VaultState>();
+builder.Services.AddScoped<FileService>();
+
+// Uploaded files: their details go in the database, their bytes in file
+// storage, which Storage:Provider picks (a local folder or Azure Blob Storage).
+// A provider setting that can't work stops the app here, with a message.
+var storageSection = builder.Configuration.GetSection(StorageOptions.SectionName);
+builder.Services.Configure<StorageOptions>(storageSection);
+builder.Services.AddSingleton(FileStorageSetup.Create(
+    storageSection.Get<StorageOptions>() ?? new StorageOptions(),
+    builder.Environment.ContentRootPath));
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
 {
@@ -43,6 +56,25 @@ builder.Services
         options.User.RequireUniqueEmail = true;
     })
     .AddEntityFrameworkStores<AppDbContext>();
+
+// The login cookie answers "not signed in" by redirecting to the sign-in page,
+// which is right for pages. An /api/ call gets a plain 401 (or 403) instead: a
+// phone app or a script can't do anything with a sign-in form.
+// (After AddIdentity, which sets up the cookie's events object first.)
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Events.OnRedirectToLogin = context => RedirectUnlessApi(context, StatusCodes.Status401Unauthorized);
+    options.Events.OnRedirectToAccessDenied = context => RedirectUnlessApi(context, StatusCodes.Status403Forbidden);
+
+    static Task RedirectUnlessApi(RedirectContext<CookieAuthenticationOptions> context, int apiStatus)
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+            context.Response.StatusCode = apiStatus;
+        else
+            context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    }
+});
 
 // Lets any component ask who is signed in (AuthorizeView, CurrentUser).
 builder.Services.AddCascadingAuthenticationState();
@@ -85,4 +117,10 @@ app.MapPost("/Account/Logout", async (SignInManager<AppUser> signIn, [FromForm] 
     return Results.LocalRedirect("~/Account/Login");
 });
 
+// Upload, download and list files: /api/v1/files (Api/FileEndpoints.cs).
+app.MapFileEndpoints();
+
 app.Run();
+
+// Lets the test project start the real app (WebApplicationFactory<Program>).
+public partial class Program;

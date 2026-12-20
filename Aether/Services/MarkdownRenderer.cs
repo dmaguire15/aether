@@ -1,3 +1,4 @@
+using Aether.Models;
 using Markdig;
 using Markdig.Renderers.Html;
 using Markdig.Syntax;
@@ -29,7 +30,7 @@ public static class MarkdownRenderer
         .UseAutoLinks()
         .UseEmphasisExtras()      // ~~strikethrough~~
         .UseAutoIdentifiers()     // ids on headings, so "#section" links work
-        .Use<WikiLinksAndTagsExtension>()   // [[wiki links]] and #tags
+        .Use<WikiLinksAndTagsExtension>()   // [[wiki links]], #tags and ![[embeds]]
         .Build();
 
     // Every [[wiki link]] comes out as "missing", since there are no titles to
@@ -39,7 +40,14 @@ public static class MarkdownRenderer
     // resolveNote turns a link's target title into the id of the note it means,
     // or null when there is none. Build it with NoteLinkResolver.Create, so the
     // preview follows the same rule as backlinks and the graph.
-    public static string ToHtml(string? markdown, Func<string, int?>? resolveNote)
+    // Every ![[embedded file]] comes out as "missing"; use the overload below.
+    public static string ToHtml(string? markdown, Func<string, int?>? resolveNote) =>
+        ToHtml(markdown, resolveNote, null);
+
+    // resolveFile turns the name in an ![[embed]] into the file it means, or
+    // null when there is none. Build it with FileLinkResolver.Create.
+    public static string ToHtml(
+        string? markdown, Func<string, int?>? resolveNote, Func<string, FileSummary?>? resolveFile)
     {
         if (string.IsNullOrEmpty(markdown))
             return "";
@@ -48,11 +56,17 @@ public static class MarkdownRenderer
         MakeLinksSafe(document);
         foreach (var link in document.Descendants<WikiLinkInline>())
             link.NoteId = resolveNote?.Invoke(link.Target);
+        foreach (var embed in document.Descendants<FileEmbedInline>())
+            embed.File = resolveFile?.Invoke(embed.Target);
         return document.ToHtml(Pipeline);
     }
 
     // Where a [[wiki link]] to a note goes.
     public static string NoteUrl(int noteId) => $"/note/{noteId}";
+
+    // Where a file's bytes are: the download endpoint (Api/FileEndpoints.cs),
+    // which checks the file belongs to whoever is asking.
+    public static string FileUrl(Guid fileId) => $"/api/v1/files/{fileId:D}";
 
     // Where a #tag goes: "/tag/project/alpha". Each part between the slashes is
     // percent-encoded on its own, so the slashes stay slashes.

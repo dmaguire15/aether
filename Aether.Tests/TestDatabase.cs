@@ -14,13 +14,17 @@ public sealed class TestDatabase : IAsyncLifetime, IDbContextFactory<AppDbContex
 {
     private readonly DbContextOptions<AppDbContext> options;
 
+    // For the app started by AetherApp, which builds its own DbContexts.
+    public string ConnectionString { get; }
+
     public TestDatabase()
     {
         var server = Environment.GetEnvironmentVariable("AETHER_TEST_SQL")
             ?? @"Server=.\SQLEXPRESS;Trusted_Connection=True;TrustServerCertificate=True;";
 
+        ConnectionString = $"{server}Database=aether_test_{Guid.NewGuid():N};";
         options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlServer($"{server}Database=aether_test_{Guid.NewGuid():N};")
+            .UseSqlServer(ConnectionString)
             .Options;
     }
 

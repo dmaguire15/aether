@@ -110,9 +110,9 @@ public class FolderService(IDbContextFactory<AppDbContext> factory)
         return true;
     }
 
-    // Moves the folder to the trash together with every folder and note inside
-    // it. They all get the same timestamp, which is how a restore knows what
-    // went in together.
+    // Moves the folder to the trash together with every folder, note and file
+    // inside it. They all get the same timestamp, which is how a restore knows
+    // what went in together.
     public async Task<bool> TrashAsync(int userId, int folderId)
     {
         await using var context = await factory.CreateDbContextAsync();
@@ -132,6 +132,11 @@ public class FolderService(IDbContextFactory<AppDbContext> factory)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(n => n.DeletedAt, now)
                 .SetProperty(n => n.UpdatedAt, now));
+        await context.Files
+            .Where(f => f.UserId == userId && f.FolderId != null && ids.Contains(f.FolderId.Value))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.DeletedAt, now)
+                .SetProperty(f => f.UpdatedAt, now));
         await context.Folders
             .Where(f => f.UserId == userId && ids.Contains(f.Id))
             .ExecuteUpdateAsync(s => s

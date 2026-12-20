@@ -3,13 +3,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Aether.Services;
 
-public enum TrashKind { Folder, Note }
+public enum TrashKind { Folder, Note, File }
 
 // One line in the trash. A folder stands for everything that went in with it.
-public sealed record TrashItem(TrashKind Kind, int Id, string Name, DateTime DeletedAt);
+//
+// Folders and notes have int ids, files have GUIDs. For a folder or a note, Id
+// is its id and FileId is null; for a file, FileId is its id and Id is 0.
+// Key tells all items apart whatever their kind (a folder and a note can share
+// an id; every file has Id 0), for use as a list's @key.
+public sealed record TrashItem(TrashKind Kind, int Id, string Name, DateTime DeletedAt, Guid? FileId = null)
+{
+    public string Key => Kind == TrashKind.File ? $"File:{FileId}" : $"{Kind}:{Id}";
+}
 
 // Trashed rows are hidden from every normal query by the filter in AppDbContext.
 // The queries here opt out of it with IgnoreQueryFilters().
+//
+// Nothing is ever purged yet: a trashed file keeps its bytes in storage (and
+// they keep counting against the quota) until a retention policy, in a later
+// phase, deletes old trash for good.
 public class TrashService(IDbContextFactory<AppDbContext> factory)
 {
     public async Task<List<TrashItem>> GetItemsAsync(int userId)
@@ -23,6 +35,10 @@ public class TrashService(IDbContextFactory<AppDbContext> factory)
         var notes = await context.Notes.IgnoreQueryFilters()
             .Where(n => n.UserId == userId && n.DeletedAt != null)
             .Select(n => new { n.Id, n.FolderId, n.Title, DeletedAt = n.DeletedAt!.Value })
+            .ToListAsync();
+        var files = await context.Files.IgnoreQueryFilters()
+            .Where(f => f.UserId == userId && f.DeletedAt != null)
+            .Select(f => new { f.Id, f.FolderId, f.Name, DeletedAt = f.DeletedAt!.Value })
             .ToListAsync();
 
         // Something trashed along with the folder it sits in isn't listed on its
@@ -38,7 +54,10 @@ public class TrashService(IDbContextFactory<AppDbContext> factory)
             .Select(f => new TrashItem(TrashKind.Folder, f.Id, f.Name, f.DeletedAt))
             .Concat(notes
                 .Where(n => !WentInWith(n.FolderId, n.DeletedAt))
-                .Select(n => new TrashItem(TrashKind.Note, n.Id, n.Title, n.DeletedAt)));
+                .Select(n => new TrashItem(TrashKind.Note, n.Id, n.Title, n.DeletedAt)))
+            .Concat(files
+                .Where(f => !WentInWith(f.FolderId, f.DeletedAt))
+                .Select(f => new TrashItem(TrashKind.File, 0, f.Name, f.DeletedAt, FileId: f.Id)));
 
         return items.OrderByDescending(i => i.DeletedAt).ToList();
     }
@@ -68,6 +87,39 @@ public class TrashService(IDbContextFactory<AppDbContext> factory)
 
         note.DeletedAt = null;
         note.UpdatedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+        return true;
+    }
+
+    // Puts a file back, with the same fallbacks as a note: to the top level if
+    // its folder is gone, and as "name (restored).ext" if its name was taken
+    // meanwhile. Its bytes never left storage, so only the row changes.
+    public async Task<bool> RestoreFileAsync(int userId, Guid fileId)
+    {
+        await using var context = await factory.CreateDbContextAsync();
+        var file = await context.Files.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(f => f.UserId == userId && f.Id == fileId && f.DeletedAt != null);
+        if (file is null)
+            return false;
+
+        if (file.FolderId is not null
+            && !await context.Folders.AnyAsync(f => f.UserId == userId && f.Id == file.FolderId))
+        {
+            file.FolderId = null;
+        }
+
+        var siblings = await context.Files
+            .Where(f => f.UserId == userId && f.FolderId == file.FolderId)
+            .Select(f => f.Name)
+            .ToListAsync();
+        if (VaultName.IsTaken(file.Name, siblings))
+        {
+            var (stem, extension) = VaultName.SplitExtension(file.Name);
+            file.Name = VaultName.UniqueFileName($"{stem} (restored){extension}", siblings);
+        }
+
+        file.DeletedAt = null;
+        file.UpdatedAt = DateTime.UtcNow;
         await context.SaveChangesAsync();
         return true;
     }
@@ -121,6 +173,11 @@ public class TrashService(IDbContextFactory<AppDbContext> factory)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(n => n.DeletedAt, (DateTime?)null)
                 .SetProperty(n => n.UpdatedAt, now));
+        await context.Files.IgnoreQueryFilters()
+            .Where(f => f.UserId == userId && f.FolderId != null && ids.Contains(f.FolderId.Value) && f.DeletedAt == stamp)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.DeletedAt, (DateTime?)null)
+                .SetProperty(f => f.UpdatedAt, now));
 
         await transaction.CommitAsync();
         return true;

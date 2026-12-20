@@ -18,7 +18,7 @@ public static class VaultName
     private static readonly char[] Forbidden = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
     // Returns the tidied name, or throws if it can't be used. "kind" is the word
-    // used in the message: "folder" or "note".
+    // used in the message: "folder", "note" or "file".
     public static string Clean(string? name, string kind)
     {
         var cleaned = (name ?? "").Trim();
@@ -50,6 +50,32 @@ public static class VaultName
             if (!IsTaken(candidate, taken))
                 return candidate;
         }
+    }
+
+    // Unique for file names: "photo.jpg", then "photo 2.jpg", "photo 3.jpg"...
+    // The number goes before the extension, so the file still opens with the
+    // right program.
+    public static string UniqueFileName(string name, IReadOnlyCollection<string> taken)
+    {
+        if (!IsTaken(name, taken))
+            return name;
+
+        var (stem, extension) = SplitExtension(name);
+        for (var number = 2; ; number++)
+        {
+            var candidate = $"{stem} {number}{extension}";
+            if (!IsTaken(candidate, taken))
+                return candidate;
+        }
+    }
+
+    // "photo.jpg" → ("photo", ".jpg"); "archive.tar.gz" → ("archive.tar", ".gz");
+    // "README" → ("README", ""). A dot at the very start isn't an extension:
+    // ".gitignore" → (".gitignore", "").
+    public static (string Stem, string Extension) SplitExtension(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        return dot <= 0 ? (name, "") : (name[..dot], name[dot..]);
     }
 }
 
