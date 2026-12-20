@@ -170,9 +170,11 @@ Small things found in testing, all fixed the same day:
 - [ ] Create your account on the live site: turn `Registration:Open` on in Azure
       configuration, sign up, turn it off again straight away
 - [ ] Check what database backups the chosen tier gives you
-- [ ] Add a web app manifest and icons, so the site can be installed as an app from
-      Edge/Chrome on the PC and added to the iPhone home screen. This is a stopgap for
-      both apps that costs an afternoon
+- [x] Add a web app manifest and icons, so the site can be installed as an app from
+      Edge/Chrome on the PC and added to the iPhone home screen. Done 2026-12-20; no service
+      worker is needed for this today
+
+The step-by-step guide for everything else in this phase is [deploy-azure.md](deploy-azure.md).
 
 From here on you are using it daily, which is the best guide to what phase comes next.
 
