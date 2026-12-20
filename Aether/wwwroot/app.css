@@ -170,3 +170,86 @@ h1:focus {
 .blazor-error-boundary::after {
     content: "An error has occurred.";
 }
+
+/* ===== Header actions ===== */
+
+.logout-form {
+    margin: 0;
+}
+
+.header-button {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    transition: background 0.12s ease;
+}
+
+.header-button:hover {
+    background: var(--bg);
+}
+
+/* ===== Sign-in and sign-up pages ===== */
+
+.account-page {
+    max-width: 22rem;
+    margin: 0 auto;
+    padding: 4rem 1.5rem;
+}
+
+.account-page .brand {
+    margin: 0 0 2rem;
+    text-align: center;
+    letter-spacing: 0.1rem;
+}
+
+.account-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.account-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+}
+
+.account-form label.checkbox {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.account-form input[type="email"],
+.account-form input[type="password"] {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.6rem 0.75rem;
+}
+
+.account-form input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.form-error {
+    color: var(--danger);
+    font-size: 0.9rem;
+    margin: 0;
+}
+
+.account-switch {
+    margin-top: 1.5rem;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.account-switch a {
+    color: var(--accent);
+}

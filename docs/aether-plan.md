@@ -106,17 +106,27 @@ to you sooner than search and graph.
 
 ### Phase 0 — Clean slate
 
-- [ ] Fix the build: remove the empty `CreateFile` stub in `FileService.cs`
-- [ ] Update the EF Core / SQL Server packages to clear the `System.Security.Cryptography.Pkcs` warning
-- [ ] Switch to EF Core migrations and create the tables above as the first migration. The
-      hand-built `aether` database is replaced, so copy out anything worth keeping first
-- [ ] Replace `File` with `Note` (adds `content`, drops `path`)
-- [ ] Add ASP.NET Core Identity: login, logout, registration switched off except for you
-- [ ] Remove the hardcoded user id `1`. Services take the user from the signed-in session,
-      and every query filters by it
-- [ ] A small test project with one kind of test: user A cannot read or change user B's data
+Done 2026-12-20.
+
+- [x] Fix the build: remove the empty `CreateFile` stub in `FileService.cs`
+- [x] Update the EF Core / SQL Server packages to clear the `System.Security.Cryptography.Pkcs` warning
+- [x] Switch to EF Core migrations. The first migration creates the account tables,
+      `folders` and `notes`; the other tables arrive with the phases that use them. The
+      app now uses a new database, `aether_dev`. The hand-built `aether` database is
+      untouched and can be dropped whenever you like
+- [x] Replace `File` with `Note` (adds `content`, drops `path`)
+- [x] Add ASP.NET Core Identity: sign in, sign out, and sign-up behind a switch
+      (`Registration:Open` in configuration: on for local development, off by default)
+- [x] Remove the hardcoded user id `1`. Pages get the signed-in user from `CurrentUser`
+      and pass the id to the services, and every query filters by it
+- [x] A small test project (`Aether.Tests`) with one kind of test: user A cannot read
+      user B's data. It runs against a throwaway database on the local SQL Server
 
 Login comes this early because phase 2 puts the app on the public internet.
+
+Left for later: nothing yet signs a user out of an already-open page when their password
+changes or their account is removed (the login cookie is rechecked, an open live
+connection is not). It matters once there are other users.
 
 ### Phase 1 — Folders and notes (web)
 
@@ -139,6 +149,8 @@ It is the hardest part of Obsidian's editor and the split view covers the need.
 
 - [ ] Deploy to Azure App Service with Azure SQL
 - [ ] Secrets and connection strings in Azure configuration, not in the repo
+- [ ] Create your account on the live site: turn `Registration:Open` on in Azure
+      configuration, sign up, turn it off again straight away
 - [ ] Check what database backups the chosen tier gives you
 - [ ] Add a web app manifest and icons, so the site can be installed as an app from
       Edge/Chrome on the PC and added to the iPhone home screen. This is a stopgap for

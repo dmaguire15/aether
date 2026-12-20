@@ -1,0 +1,103 @@
+@page "/Account/Register"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject UserManager<AppUser> UserManager
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Nav
+@inject IConfiguration Configuration
+
+<PageTitle>Create account — Aether</PageTitle>
+
+<main class="account-page">
+    <h1 class="brand">Aether</h1>
+
+    @if (!RegistrationOpen)
+    {
+        <p class="empty-state">Sign-up is closed.</p>
+        <p class="account-switch"><a href="/Account/Login">Sign in</a></p>
+    }
+    else
+    {
+        <EditForm Model="Input" method="post" OnValidSubmit="CreateAccount" FormName="register" class="account-form">
+            <DataAnnotationsValidator />
+
+            @foreach (var message in errors)
+            {
+                <p class="form-error" role="alert">@message</p>
+            }
+
+            <label>
+                Email
+                <InputText @bind-Value="Input.Email" type="email" autocomplete="username" />
+            </label>
+            <ValidationMessage For="() => Input.Email" class="form-error" />
+
+            <label>
+                Password (12 characters or more)
+                <InputText @bind-Value="Input.Password" type="password" autocomplete="new-password" />
+            </label>
+            <ValidationMessage For="() => Input.Password" class="form-error" />
+
+            <label>
+                Password again
+                <InputText @bind-Value="Input.ConfirmPassword" type="password" autocomplete="new-password" />
+            </label>
+            <ValidationMessage For="() => Input.ConfirmPassword" class="form-error" />
+
+            <button type="submit" class="primary-button">Create account</button>
+        </EditForm>
+
+        <p class="account-switch">Already have one? <a href="/Account/Login">Sign in</a></p>
+    }
+</main>
+
+@code {
+    private List<string> errors = [];
+
+    // Sign-up is switched on and off in configuration ("Registration:Open").
+    private bool RegistrationOpen => Configuration.GetValue<bool>("Registration:Open");
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    // On a plain page load there is no posted form, so start with an empty one.
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task CreateAccount()
+    {
+        // The form is hidden when sign-up is closed, but a request can be sent without it.
+        if (!RegistrationOpen)
+        {
+            return;
+        }
+
+        var user = new AppUser
+        {
+            UserName = Input.Email,
+            Email = Input.Email,
+            CreatedAt = DateTime.UtcNow,
+        };
+
+        var result = await UserManager.CreateAsync(user, Input.Password);
+        if (!result.Succeeded)
+        {
+            errors = result.Errors.Select(e => e.Description).ToList();
+            return;
+        }
+
+        await SignInManager.SignInAsync(user, isPersistent: false);
+        Nav.NavigateTo("/");
+    }
+
+    private sealed class InputModel
+    {
+        [Required, EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required, MinLength(12, ErrorMessage = "Use at least 12 characters.")]
+        public string Password { get; set; } = "";
+
+        [Compare(nameof(Password), ErrorMessage = "The two passwords don't match.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

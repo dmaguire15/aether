@@ -1,0 +1,11 @@
+@inject NavigationManager Nav
+
+@code {
+    // forceLoad makes the browser request the sign-in page from the server,
+    // because that page is not part of the live interactive app.
+    protected override void OnInitialized()
+    {
+        var returnUrl = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+        Nav.NavigateTo($"/Account/Login?returnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
+    }
+}

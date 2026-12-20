@@ -1,44 +1,53 @@
 @page "/folder/{FolderId:int}"
-@using Aether.Models
 @inject NavigationManager Nav
 @inject ThemeState Theme
+@inject CurrentUser CurrentUser
 @inject FolderService Folders
 
-<PageTitle>Aether — @folder.Name</PageTitle>
+<PageTitle>Aether — @Title</PageTitle>
 
 <header class="app-header">
     <button class="back-button" @onclick="GoBack">← Back</button>
-    <h1 class="brand">@folder.Name</h1>
+    <h1 class="brand">@Title</h1>
     <button class="theme-toggle" title="Toggle dark mode" @onclick="Theme.Toggle">
         @(Theme.IsDark ? "☀️" : "🌙")
     </button>
+    <LogoutButton />
 </header>
 
 <main class="folder-page">
-    <button class="primary-button" @onclick="CreateFile">Create file</button>
-    <p class="empty-state">This folder is empty.</p>
+    @if (loaded && folder is null)
+    {
+        <p class="empty-state">This folder doesn't exist.</p>
+    }
+    else if (loaded)
+    {
+        <button class="primary-button" @onclick="CreateNote">New note</button>
+        <p class="empty-state">This folder is empty.</p>
+    }
 </main>
 
 @code {
     [Parameter]
-    public int FolderId { get; set; } = 0;
+    public int FolderId { get; set; }
 
-    private Folder folder = new Folder();
-    
-    private void GoBack() => Nav.NavigateTo("/");
+    // Null after loading means: no such folder, or it isn't this user's.
+    private Folder? folder;
+    private bool loaded;
+
+    private string Title => folder?.Name ?? (loaded ? "Not found" : "");
 
     protected override async Task OnInitializedAsync()
     {
-        await GetFolder();
+        var userId = await CurrentUser.GetIdAsync();
+        folder = await Folders.GetFolderAsync(userId, FolderId);
+        loaded = true;
     }
 
-    private async Task GetFolder()
-    {
-        folder = await Folders.GetFolderById(FolderId);
-    }
+    private void GoBack() => Nav.NavigateTo("/");
 
-    private void CreateFile()
+    private void CreateNote()
     {
-        return;
+        // Phase 1.
     }
 }

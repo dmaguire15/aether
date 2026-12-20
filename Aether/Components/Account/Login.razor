@@ -1,0 +1,86 @@
+@page "/Account/Login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Nav
+@inject IConfiguration Configuration
+
+<PageTitle>Sign in — Aether</PageTitle>
+
+<main class="account-page">
+    <h1 class="brand">Aether</h1>
+
+    <EditForm Model="Input" method="post" OnValidSubmit="SignIn" FormName="login" class="account-form">
+        <DataAnnotationsValidator />
+
+        @if (error is not null)
+        {
+            <p class="form-error" role="alert">@error</p>
+        }
+
+        <label>
+            Email
+            <InputText @bind-Value="Input.Email" type="email" autocomplete="username" />
+        </label>
+        <ValidationMessage For="() => Input.Email" class="form-error" />
+
+        <label>
+            Password
+            <InputText @bind-Value="Input.Password" type="password" autocomplete="current-password" />
+        </label>
+        <ValidationMessage For="() => Input.Password" class="form-error" />
+
+        <label class="checkbox">
+            <InputCheckbox @bind-Value="Input.RememberMe" />
+            Keep me signed in
+        </label>
+
+        <button type="submit" class="primary-button">Sign in</button>
+    </EditForm>
+
+    @if (Configuration.GetValue<bool>("Registration:Open"))
+    {
+        <p class="account-switch">No account yet? <a href="/Account/Register">Create one</a></p>
+    }
+</main>
+
+@code {
+    private string? error;
+
+    // Filled in from the posted form fields when the form is submitted.
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    // On a plain page load there is no posted form, so start with an empty one.
+    protected override void OnInitialized() => Input ??= new();
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private async Task SignIn()
+    {
+        var result = await SignInManager.PasswordSignInAsync(
+            Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            Nav.NavigateTo(LocalUrl.OrHome(ReturnUrl));
+            return;
+        }
+
+        error = result.IsLockedOut
+            ? "Too many failed attempts. Try again in a few minutes."
+            : "That email and password don't match an account.";
+    }
+
+    private sealed class InputModel
+    {
+        [Required, EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required]
+        public string Password { get; set; } = "";
+
+        public bool RememberMe { get; set; }
+    }
+}
