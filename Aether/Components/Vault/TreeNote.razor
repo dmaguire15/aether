@@ -1,0 +1,99 @@
+@* One note in the sidebar tree. Like TreeFolder, it keeps no state of its own:
+   the Sidebar decides whether it is renaming, showing its menu or being dragged. *@
+
+@* ondragstart on the <li>, draggable and the drag events on the row: see
+   TreeFolder. A note row takes no drops, so it has no drop cover. *@
+<li ondragstart="if (event.target.classList.contains('tree-row')) { event.dataTransfer.setData('text/plain', ''); event.dataTransfer.effectAllowed = 'move'; }">
+    <div class="tree-row @(MenuOpen ? "menu-open" : "") @(Dragged ? "dragging" : "")"
+         style="--depth: @Depth"
+         draggable="@(Sidebar.CanDrag(Item) ? "true" : "false")"
+         @ondragstart="() => Sidebar.StartDrag(Item, Note.FolderId)"
+         @ondragend="Sidebar.EndDrag">
+        @if (Sidebar.IsRenaming(Item))
+        {
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <RenameBox CurrentName="@Note.Title"
+                       OnCommit="title => Sidebar.RenameAsync(Item, title)"
+                       OnCancel="Sidebar.CancelRename" />
+        }
+        else
+        {
+            @* NavLink renders an <a>, and adds the class "active" to it while
+               the address in the browser matches its href. That is how the open
+               note gets highlighted, with no code here. NavLinkMatch.All: the
+               whole address must match, not just the start of it.
+
+               draggable="false": browsers let you drag any link by itself,
+               carrying its address. This makes a drag that starts on the link
+               drag the whole row instead, the same as on a folder. *@
+            <NavLink class="tree-label" href="@($"/note/{Note.Id}")" Match="NavLinkMatch.All" draggable="false">
+                @* An empty chevron-sized gap, so note names line up with the
+                   names of the folders beside them. *@
+                <span class="tree-chevron" aria-hidden="true"></span>
+                <span class="tree-name">@Note.Title</span>
+            </NavLink>
+        }
+
+        <button class="tree-more"
+                title="More actions"
+                aria-label="More actions for @Note.Title"
+                aria-expanded="@(MenuOpen ? "true" : "false")"
+                @onclick="() => Sidebar.ToggleMenu(Item)">⋯</button>
+
+        @if (MenuOpen)
+        {
+            @* tabindex="-1" and @ref: see TreeFolder. *@
+            <div class="tree-menu" tabindex="-1" @ref="menu" @onkeydown="CloseMenuOnEscape">
+                <button @onclick="() => Sidebar.StartRename(Item)">Rename</button>
+                <button @onclick="() => Sidebar.OpenMove(Item, Note.Title, Note.FolderId)">Move to…</button>
+                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)">Move to trash</button>
+            </div>
+        }
+    </div>
+</li>
+
+@code {
+    [CascadingParameter]
+    public Sidebar Sidebar { get; set; } = default!;
+
+    // An object, like TreeFolder's Folder: this row re-renders whenever the
+    // Sidebar does.
+    [Parameter, EditorRequired]
+    public NoteSummary Note { get; set; } = default!;
+
+    [Parameter]
+    public int Depth { get; set; }
+
+    private TreeItem Item => TreeItem.ForNote(Note.Id);
+    private bool MenuOpen => Sidebar.IsMenuOpen(Item);
+    private bool Dragged => Sidebar.IsBeingDragged(Item);
+
+    private ElementReference menu;
+    private bool menuWasOpen;
+
+    // Same as TreeFolder: focus the menu when it opens, so the tree scrolls it
+    // into view and Escape works straight away.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var justOpened = MenuOpen && !menuWasOpen;
+        menuWasOpen = MenuOpen;
+
+        if (justOpened)
+        {
+            try
+            {
+                await menu.FocusAsync();
+            }
+            catch (JSException)
+            {
+                // The menu closed again before the browser got the request.
+            }
+        }
+    }
+
+    private void CloseMenuOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            Sidebar.CloseMenu();
+    }
+}

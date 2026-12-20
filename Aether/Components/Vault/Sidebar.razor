@@ -1,0 +1,529 @@
+@* The left-hand column: brand and "new" buttons, the folder tree, and a footer
+   with Trash, the theme switch and sign-out.
+
+   All the tree's state lives here: which folders are open, which row is being
+   renamed, which row's menu is open, what the Move dialog is for, what is
+   being dragged and where it would be dropped. The row
+   components (TreeFolder, TreeNote) only draw themselves from it and call the
+   public methods below when the user does something. *@
+@implements IDisposable
+@inject VaultState Vault
+@inject FolderService Folders
+@inject NoteService Notes
+@inject ThemeState Theme
+@inject NavigationManager Nav
+
+<aside class="sidebar">
+    <header class="sidebar-header">
+        @* Not an <h1>: Routes.razor moves the focus to the page's first <h1>
+           after every navigation, and that should be the page's title, not this. *@
+        <span class="sidebar-brand">Aether</span>
+        <button class="sidebar-button" @onclick="() => CreateNoteAsync(null)">New note</button>
+        <button class="sidebar-button" @onclick="() => CreateFolderAsync(null)">New folder</button>
+    </header>
+
+    <nav class="sidebar-tree" aria-label="Folders and notes">
+        @if (error is not null)
+        {
+            <div class="tree-error" role="alert">
+                <span>@error</span>
+                <button class="tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
+                        @onclick="DismissError">✕</button>
+            </div>
+        }
+
+        @if (Vault.Folders.Count == 0 && Vault.Notes.Count == 0)
+        {
+            <p class="tree-empty">No notes yet.</p>
+        }
+
+        @* Makes this Sidebar available to every component inside, at any depth,
+           as a [CascadingParameter]. The alternative, a dozen EventCallback
+           parameters passed down through every level of a recursive tree, is
+           much harder to follow. IsFixed: the value never changes (it is
+           always this same Sidebar), so Blazor needn't watch it. *@
+        <CascadingValue Value="this" IsFixed="true">
+            <ul class="tree-list">
+                @* Folders and notes share this list, and a folder and a note can
+                   have the same id, so the @key is a TreeItem (kind + id). *@
+                @foreach (var folder in ChildFolders(null))
+                {
+                    <TreeFolder @key="TreeItem.ForFolder(folder.Id)" Folder="folder" Depth="0" />
+                }
+                @foreach (var note in ChildNotes(null))
+                {
+                    <TreeNote @key="TreeItem.ForNote(note.Id)" Note="note" Depth="0" />
+                }
+            </ul>
+        </CascadingValue>
+
+        @* Only while something inside a folder is being dragged: the place to
+           drop it to move it out to the top level. It fills the empty part of
+           the tree below the rows, so all of that space takes the drop, and
+           shows a labelled strip at its top. See "Drag and drop" below for
+           the events; TreeFolder's drop cover uses the same ones. *@
+        @if (CanDropInto(null))
+        {
+            <div class="tree-top-drop @(IsDropTarget(null) ? "drop-target" : "")"
+                 @ondragenter="() => DragEnterAsync(null)"
+                 @ondragenter:preventDefault="true"
+                 @ondragleave="() => DragLeave(null)"
+                 @ondragover:preventDefault="true"
+                 @ondrop="() => DropAsync(null)">
+                <span class="tree-top-drop-label">Move to top level</span>
+            </div>
+        }
+    </nav>
+
+    <footer class="sidebar-footer">
+        <NavLink class="sidebar-link" href="/trash">Trash</NavLink>
+        <button class="theme-button" title="Toggle dark mode" aria-label="Toggle dark mode"
+                @onclick="Theme.Toggle">
+            @(Theme.IsDark ? "☀️" : "🌙")
+        </button>
+        <LogoutButton />
+    </footer>
+
+    @if (menuFor is not null)
+    {
+        @* Invisible, and covers the whole window just beneath the open menu.
+           A click anywhere other than the menu lands on it and closes the menu. *@
+        <div class="menu-backdrop" @onclick="CloseMenu"></div>
+    }
+
+    @if (moving is not null)
+    {
+        <MoveDialog ItemName="@movingName"
+                    CurrentFolderId="movingFrom"
+                    MovingFolderId="MovingFolderId"
+                    OnChoose="MoveAsync"
+                    OnCancel="CloseMove" />
+    }
+</aside>
+
+@code {
+    // The note open in the main pane, worked out from the address by
+    // VaultLayout. Null when no note is open.
+    [Parameter]
+    public int? ActiveNoteId { get; set; }
+
+    // Ids of the folders the user has opened. Kept here rather than in each row
+    // so it survives rows being re-sorted, moved and rebuilt.
+    private readonly HashSet<int> expanded = [];
+
+    private TreeItem? menuFor;    // the row whose ⋯ menu is open
+    private TreeItem? renaming;   // the row showing a rename box
+
+    private TreeItem? moving;     // what the Move dialog is moving
+    private string movingName = "";
+    private int? movingFrom;      // the folder it is in now (null = top level)
+
+    private string? error;
+
+    private TreeItem? dragging;   // the row being dragged with the mouse
+    private int? draggingFrom;    // the folder it is in now (null = top level)
+
+    // The place the pointer is over during a drag, if that place can take the
+    // dragged item: a folder row, or the top-level area (FolderId null). Null
+    // when it is over neither. A record wraps the folder id so that "over
+    // nothing" and "over the top level" are two different values.
+    private DropTarget? dropTarget;
+    private readonly record struct DropTarget(int? FolderId);
+
+    // Goes up by one each time the pointer comes over a drop target; see
+    // DragEnterAsync.
+    private int dropTargetVisits;
+
+    // The ActiveNoteId we last opened the folders for; see OnParametersSet.
+    private int? lastActiveNoteId;
+
+    protected override void OnInitialized() => Vault.OnChange += OnVaultChanged;
+
+    // Runs every time VaultLayout passes the parameters in, which it does on
+    // every navigation.
+    protected override void OnParametersSet()
+    {
+        // Only when the open note actually changes, so the user can still
+        // collapse its folder afterwards.
+        if (ActiveNoteId == lastActiveNoteId)
+            return;
+
+        // Leaving a note ends a rename of that note still waiting in the tree.
+        // This is for phones: "New note" opens the note's page and starts a rename
+        // in the tree, but on a narrow screen the tree is hidden while the page
+        // is open, so the box can't even get the focus. Without this it would
+        // still be sitting there, unfocused, when the user went back to the list.
+        // (On a wide screen, clicking anywhere else has already ended the rename.)
+        if (lastActiveNoteId is int leftNoteId && renaming == TreeItem.ForNote(leftNoteId))
+            renaming = null;
+
+        lastActiveNoteId = ActiveNoteId;
+
+        // Open every folder on the way down to the note, so it can be seen.
+        var note = Vault.Notes.FirstOrDefault(n => n.Id == ActiveNoteId);
+        ExpandWithParents(note?.FolderId);
+    }
+
+    // VaultState raises OnChange from whichever code called ReloadAsync, maybe
+    // another component. Re-rendering has to happen on this component's own
+    // Blazor dispatcher; InvokeAsync gets it there.
+    private void OnVaultChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Vault.OnChange -= OnVaultChanged;
+
+    // ----- Read by the rows as they draw themselves -----
+
+    // Folders first, then notes (the rows draw them in that order), each
+    // sorted by name, ignoring upper and lower case.
+    public IEnumerable<Folder> ChildFolders(int? parentId) =>
+        Vault.Folders
+            .Where(f => f.ParentId == parentId)
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
+
+    public IEnumerable<NoteSummary> ChildNotes(int? folderId) =>
+        Vault.Notes
+            .Where(n => n.FolderId == folderId)
+            .OrderBy(n => n.Title, StringComparer.OrdinalIgnoreCase);
+
+    public bool IsExpanded(int folderId) => expanded.Contains(folderId);
+    public bool IsMenuOpen(TreeItem item) => menuFor == item;
+    public bool IsRenaming(TreeItem item) => renaming == item;
+    public bool IsBeingDragged(TreeItem item) => dragging == item;
+
+    // Not while renaming (dragging would get in the way of selecting text in
+    // the box) or while the row's menu is open.
+    public bool CanDrag(TreeItem item) => renaming != item && menuFor != item;
+
+    // folderId null = the top level.
+    public bool IsDropTarget(int? folderId) => dropTarget == new DropTarget(folderId);
+
+    // Whether the item being dragged may be dropped into this folder (null =
+    // the top level). False when nothing is being dragged. It decides which
+    // places take a drop at all, so a drop that could never work is never
+    // offered. The services still check every rule when the move is made
+    // (a name already taken is only found out there).
+    public bool CanDropInto(int? folderId)
+    {
+        if (dragging is not TreeItem item)
+            return false;
+
+        // Already there: dropping would change nothing.
+        if (folderId == draggingFrom)
+            return false;
+
+        // A folder can't go inside itself or anything beneath it.
+        if (item.Kind == TreeItemKind.Folder && folderId is int id && IsSameOrInside(id, item.Id))
+            return false;
+
+        return true;
+    }
+
+    // ----- Called by the rows when the user does something -----
+    //
+    // These run inside a row's event handler. After a handler, Blazor
+    // re-renders the component the handler belongs to (the row) but not its
+    // parents. The menu backdrop and the Move dialog are drawn by the Sidebar,
+    // so every method here ends by asking the Sidebar to re-render too.
+
+    public void ToggleFolder(int folderId)
+    {
+        if (expanded.Contains(folderId))
+            expanded.Remove(folderId);
+        else
+            expanded.Add(folderId);
+        StateHasChanged();
+    }
+
+    public void ToggleMenu(TreeItem item)
+    {
+        menuFor = menuFor == item ? null : item;
+        StateHasChanged();
+    }
+
+    public void CloseMenu()
+    {
+        menuFor = null;
+        StateHasChanged();
+    }
+
+    public void StartRename(TreeItem item)
+    {
+        menuFor = null;
+        renaming = item;
+        StateHasChanged();
+    }
+
+    public void CancelRename()
+    {
+        renaming = null;
+        StateHasChanged();
+    }
+
+    public void OpenMove(TreeItem item, string name, int? currentFolderId)
+    {
+        menuFor = null;
+        moving = item;
+        movingName = name;
+        movingFrom = currentFolderId;
+        StateHasChanged();
+    }
+
+    // folderId null = at the top level.
+    public async Task CreateNoteAsync(int? folderId)
+    {
+        menuFor = null;
+
+        int? newId = null;  // stays null if creating failed
+        await ChangeVaultAsync(async userId =>
+        {
+            var note = await Notes.CreateAsync(userId, folderId);  // null title = "Untitled"
+            newId = note.Id;
+        });
+
+        if (newId is int id)
+        {
+            ExpandWithParents(folderId);
+            renaming = TreeItem.ForNote(id);
+            Nav.NavigateTo($"/note/{id}");
+        }
+        StateHasChanged();
+    }
+
+    // parentId null = at the top level.
+    public async Task CreateFolderAsync(int? parentId)
+    {
+        menuFor = null;
+
+        int? newId = null;
+        await ChangeVaultAsync(async userId =>
+        {
+            var folder = await Folders.CreateAsync(userId, parentId);  // null name = "New folder"
+            newId = folder.Id;
+        });
+
+        if (newId is int id)
+        {
+            ExpandWithParents(parentId);
+            renaming = TreeItem.ForFolder(id);
+        }
+        StateHasChanged();
+    }
+
+    public async Task RenameAsync(TreeItem item, string newName)
+    {
+        renaming = null;
+        await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
+            ? Folders.RenameAsync(userId, item.Id, newName)
+            : Notes.RenameAsync(userId, item.Id, newName));
+        StateHasChanged();
+    }
+
+    public async Task TrashAsync(TreeItem item)
+    {
+        menuFor = null;
+        var openNoteWasThere = NoteExists(ActiveNoteId);
+
+        await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
+            ? Folders.TrashAsync(userId, item.Id)
+            : Notes.TrashAsync(userId, item.Id));
+
+        // The open note went too (it was the note, or inside the folder):
+        // leave its page, which would otherwise show a note that's in the trash.
+        if (openNoteWasThere && !NoteExists(ActiveNoteId))
+            Nav.NavigateTo("/");
+        StateHasChanged();
+    }
+
+    // ----- Drag and drop -----
+    //
+    // The browser's own drag and drop, with no JavaScript file (just one line
+    // in the rows' plain ondragstart attribute; see TreeFolder). Each event is
+    // a call to the server, so only these few are handled:
+    //
+    //   dragstart, dragend   on the row being dragged: StartDrag, EndDrag.
+    //   dragenter, dragleave on a place it can be dropped: DragEnterAsync,
+    //                        DragLeave, which move the highlight.
+    //   drop                 on that place: DropAsync.
+    //
+    // A place that can be dropped on is a folder row (TreeFolder lays an
+    // invisible cover over the row while it can take the item) or the
+    // top-level area below the rows. Rows that can't take it get no cover, so
+    // the browser shows the "can't drop here" pointer over them.
+    //
+    // dragover fires many times a second, so it gets no C# handler at all,
+    // only @ondragover:preventDefault, which the browser applies by itself. A
+    // drop is only allowed where dragover (and, in some browsers, dragenter)
+    // has been "prevented"; everywhere else, letting go simply ends the drag.
+
+    public void StartDrag(TreeItem item, int? currentFolderId)
+    {
+        // dragstart bubbles up to the row from inside it too: from the rename
+        // box, when the text selected in it is dragged. That is the browser
+        // moving text, not a drag of the row.
+        if (!CanDrag(item))
+            return;
+
+        dragging = item;
+        draggingFrom = currentFolderId;
+        dropTarget = null;
+        StateHasChanged();
+    }
+
+    // The browser sends dragend to the dragged row when the drag finishes for
+    // any reason: after a drop, on Escape, or when the item is let go of
+    // somewhere that doesn't take it (even outside the window).
+    public void EndDrag()
+    {
+        dragging = null;
+        draggingFrom = null;
+        dropTarget = null;
+        StateHasChanged();
+    }
+
+    // folderId null = the top level.
+    public async Task DragEnterAsync(int? folderId)
+    {
+        var target = new DropTarget(folderId);
+        dropTarget = target;
+        var visit = ++dropTargetVisits;
+        StateHasChanged();
+
+        // Holding the item over a closed folder for a moment opens it, so the
+        // item can go into a folder inside it. Other events are still handled
+        // during the wait. Afterwards, open it only if the pointer is still on
+        // this same visit: not moved on, and not moved away and back.
+        if (folderId is int id && !expanded.Contains(id))
+        {
+            await Task.Delay(700);
+            if (dropTarget == target && visit == dropTargetVisits)
+            {
+                expanded.Add(id);
+                StateHasChanged();
+            }
+        }
+    }
+
+    public void DragLeave(int? folderId)
+    {
+        // When the pointer goes straight from one place to the next, the
+        // browser sends dragenter for the new place before dragleave for the
+        // old one. So only forget the target if it is still this one;
+        // otherwise the new highlight would be wiped out straight away.
+        if (dropTarget == new DropTarget(folderId))
+        {
+            dropTarget = null;
+            StateHasChanged();
+        }
+    }
+
+    // folderId null = the top level.
+    public async Task DropAsync(int? folderId)
+    {
+        var item = dragging;
+        var allowed = CanDropInto(folderId);
+
+        // The browser sends dragend straight after this, but that is a separate
+        // call; end the drag now so the highlight goes at once.
+        EndDrag();
+
+        if (item is TreeItem dropped && allowed)
+        {
+            await MoveItemAsync(dropped, folderId);
+            StateHasChanged();
+        }
+    }
+
+    // ----- Used by this component's own markup -----
+    //
+    // The Move dialog's EventCallbacks are created here, in the Sidebar's own
+    // markup, so Blazor re-renders the Sidebar after them without being asked.
+
+    private int? MovingFolderId =>
+        moving?.Kind == TreeItemKind.Folder ? moving.Value.Id : null;
+
+    // The Move dialog's choice. destinationId null = the top level.
+    private async Task MoveAsync(int? destinationId)
+    {
+        if (moving is null)
+            return;
+        var item = moving.Value;
+        moving = null;
+
+        await MoveItemAsync(item, destinationId);
+    }
+
+    private void CloseMove() => moving = null;
+
+    private void DismissError() => error = null;
+
+    // ----- Helpers -----
+
+    // Every change to the vault goes through here. It runs the change, shows
+    // the message if a rule was broken (a name already taken, say) or clears an
+    // old message if not, then reloads the vault so the tree matches the
+    // database whatever happened. A service method that returned false (the
+    // item was already gone) needs nothing more than that reload.
+    //
+    // Returns false if a rule was broken.
+    private async Task<bool> ChangeVaultAsync(Func<int, Task> change)
+    {
+        var noRuleBroken = false;
+        try
+        {
+            await change(await Vault.GetUserIdAsync());
+            error = null;
+            noRuleBroken = true;
+        }
+        catch (VaultRuleException ex)
+        {
+            error = ex.Message;  // written for the user, safe to show as-is
+        }
+
+        await Vault.ReloadAsync();
+        return noRuleBroken;
+    }
+
+    // Moves a folder or note, for both the Move dialog and drag and drop.
+    // destinationId null = the top level.
+    private async Task MoveItemAsync(TreeItem item, int? destinationId)
+    {
+        var noRuleBroken = await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
+            ? Folders.MoveAsync(userId, item.Id, destinationId)
+            : Notes.MoveAsync(userId, item.Id, destinationId));
+
+        // Open the destination so the item can be seen in its new place.
+        if (noRuleBroken)
+            ExpandWithParents(destinationId);
+    }
+
+    // Opens a folder and every folder above it. Null (the top level) opens nothing.
+    private void ExpandWithParents(int? folderId)
+    {
+        // "seen" only stops the walk going round forever if the data ever had
+        // a loop in it, which FolderService doesn't allow.
+        var seen = new HashSet<int>();
+        while (folderId is int id && seen.Add(id))
+        {
+            expanded.Add(id);
+            folderId = Vault.Folders.FirstOrDefault(f => f.Id == id)?.ParentId;
+        }
+    }
+
+    // Whether folderId is ancestorId itself or a folder somewhere beneath it,
+    // found by walking up from folderId through the parents.
+    private bool IsSameOrInside(int folderId, int ancestorId)
+    {
+        var seen = new HashSet<int>();  // as in ExpandWithParents
+        int? current = folderId;
+        while (current is int id && seen.Add(id))
+        {
+            if (id == ancestorId)
+                return true;
+            current = Vault.Folders.FirstOrDefault(f => f.Id == id)?.ParentId;
+        }
+        return false;
+    }
+
+    private bool NoteExists(int? noteId) =>
+        noteId is not null && Vault.Notes.Any(n => n.Id == noteId);
+}

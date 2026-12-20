@@ -27,6 +27,7 @@ All three show the same vault. Change something on one and it's there on the oth
 | Audience | **Just David for now, other people later.** Every row has an owner from the start; sign-up stays closed until it is opened deliberately. |
 | Layout | **Sidebar folder tree with the note beside it**, like Obsidian. A zoomable home dashboard is a later idea (see Ideas). |
 | Desktop platform | **Windows first, Mac possibly later.** The plan keeps the Mac door open (see phases 7 and 9). |
+| Upload limits | **25 MB per file, 1 GB per user.** Decided 2026-12-20; one setting each, easy to raise. |
 
 ## The shape of the system
 
@@ -130,15 +131,32 @@ connection is not). It matters once there are other users.
 
 ### Phase 1 — Folders and notes (web)
 
-- [ ] Folders: create, rename, move, nest, send to trash
-- [ ] Notes: create, rename, move, send to trash
-- [ ] Layout: folder tree in a sidebar, note in the main pane; on phone widths it becomes a
+Built and browser-tested 2026-12-20.
+
+- [x] Folders: create, rename, move, nest, send to trash
+- [x] Notes: create, rename, move, send to trash
+- [x] Layout: folder tree in a sidebar, note in the main pane; on phone widths it becomes a
       drill-down list
-- [ ] Editor: CodeMirror 6 (the editor Obsidian uses) with markdown highlighting
-- [ ] Rendered view using Markdig, as a side-by-side or toggle preview
-- [ ] Autosave a moment after typing stops; "changed on another device" prompt when the
+- [x] Editor: CodeMirror 6 (the editor Obsidian uses) with markdown highlighting. It is
+      loaded from one pre-built file; `editor-bundle/` holds what is needed to rebuild it
+- [x] Rendered view using Markdig, as a side-by-side or toggle preview. Raw HTML and
+      `javascript:` links in a note are neutralised
+- [x] Autosave a moment after typing stops; "changed on another device" prompt when the
       `row_version` check fails
-- [ ] Trash view with restore
+- [x] Trash view with restore
+
+Rules added along the way: names must be valid Windows file names (so every note can
+become a real file in phase 9), names are unique within a folder ignoring case, and a
+note is capped at 500,000 characters.
+
+Small things left over:
+
+- [ ] A row menu on the last rows of a long tree scrolls into view under the pointer, so a
+      fast double-click on "⋯" can hit "Move to trash". Open the menu upward instead
+- [ ] Links to other sites in the preview open in the same tab and leave the vault
+- [ ] After a rename the old name shows for a moment before the new one
+- [ ] No favicon
+- [ ] Leaving a note with an unresolved "changed elsewhere" prompt drops your version
 
 Inline live preview, where markdown renders in place as you type, is a later refinement.
 It is the hardest part of Obsidian's editor and the split view covers the need.
@@ -286,8 +304,7 @@ notebook), and **quick capture** on the phone.
 
 ## Open questions
 
-1. **Upload limits.** A per-file cap and a per-user quota need numbers before phase 4.
-2. **Which ideas to schedule, and where.** Decide after phase 2.
+1. **Which ideas to schedule, and where.** Decide after phase 2.
 
 ## Concepts you'll meet, in C# terms
 

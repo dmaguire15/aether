@@ -1,0 +1,128 @@
+@* "Move to…": a list of every place the item could go. It doesn't move
+   anything itself; it reports the choice to its parent through OnChoose (or
+   OnCancel), and the parent does the work. *@
+@inject VaultState Vault
+
+@* The layer over the whole page. A click on it, outside the dialog, cancels. *@
+<div class="dialog-backdrop" @onclick="OnCancel">
+    @* @onclick:stopPropagation: a click anywhere inside the dialog would
+       otherwise carry on up to the backdrop and close the dialog. *@
+    <div class="dialog"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="move-dialog-title"
+         tabindex="-1"
+         @ref="dialog"
+         @onclick:stopPropagation="true"
+         @onkeydown="CancelOnEscape">
+        <h2 id="move-dialog-title" class="dialog-title">Move “@ItemName” to…</h2>
+
+        <div class="move-list">
+            <button class="move-option"
+                    style="--depth: 0"
+                    disabled="@(CurrentFolderId is null)"
+                    @onclick="() => OnChoose.InvokeAsync(null)">
+                <span class="move-name">Top level</span>
+                @if (CurrentFolderId is null)
+                {
+                    <span class="move-current">current</span>
+                }
+            </button>
+
+            @foreach (var (folder, depth) in Destinations())
+            {
+                <button @key="folder.Id"
+                        class="move-option"
+                        style="--depth: @depth"
+                        disabled="@(folder.Id == CurrentFolderId)"
+                        @onclick="() => OnChoose.InvokeAsync(folder.Id)">
+                    <span aria-hidden="true">📁</span>
+                    <span class="move-name">@folder.Name</span>
+                    @if (folder.Id == CurrentFolderId)
+                    {
+                        <span class="move-current">current</span>
+                    }
+                </button>
+            }
+        </div>
+
+        <div class="dialog-actions">
+            <button class="header-button" @onclick="OnCancel">Cancel</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Shown in the title.
+    [Parameter, EditorRequired]
+    public string ItemName { get; set; } = "";
+
+    // Where the item is now: listed, but it can't be chosen. Null = the top level.
+    [Parameter]
+    public int? CurrentFolderId { get; set; }
+
+    // Set only when the item being moved is a folder. That folder, and
+    // everything beneath it, is left out: a folder can't go inside itself.
+    [Parameter]
+    public int? MovingFolderId { get; set; }
+
+    // EventCallback is how a child component tells its parent something
+    // happened. The value is the chosen folder's id, or null for the top level.
+    [Parameter]
+    public EventCallback<int?> OnChoose { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private ElementReference dialog;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Move the keyboard focus into the dialog when it opens, so Tab goes
+        // through its choices and Escape closes it.
+        if (firstRender)
+        {
+            try
+            {
+                await dialog.FocusAsync();
+            }
+            catch (JSException)
+            {
+                // Already closed before the browser got the request.
+            }
+        }
+    }
+
+    // Every folder that can be chosen, in tree order (folders sorted by name
+    // inside each parent), each with how far in to indent it.
+    private List<(Folder Folder, int Depth)> Destinations()
+    {
+        var list = new List<(Folder, int)>();
+        AddFoldersInside(null, 1, list);
+        return list;
+    }
+
+    private void AddFoldersInside(int? parentId, int depth, List<(Folder, int)> list)
+    {
+        var children = Vault.Folders
+            .Where(f => f.ParentId == parentId)
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var folder in children)
+        {
+            // Skipping the folder being moved also skips everything beneath
+            // it, because we never go inside it.
+            if (folder.Id == MovingFolderId)
+                continue;
+
+            list.Add((folder, depth));
+            AddFoldersInside(folder.Id, depth + 1, list);
+        }
+    }
+
+    private async Task CancelOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            await OnCancel.InvokeAsync();
+    }
+}

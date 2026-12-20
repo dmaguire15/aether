@@ -1,0 +1,555 @@
+@implements IAsyncDisposable
+@inject NoteService Notes
+@inject VaultState Vault
+@inject IJSRuntime JS
+@inject ILogger<NoteEditor> Logger
+
+@* One note, opened: a CodeMirror editor (running in the browser, see
+   NoteEditor.razor.js), a rendered preview beside it, and autosave.
+   NotePage creates a fresh NoteEditor for every note, so everything here is
+   about exactly one note. *@
+
+@if (!loaded)
+{
+    @* Nothing to show for the moment it takes to read the note. *@
+}
+else if (notFound)
+{
+    <PageTitle>Note not found — Aether</PageTitle>
+
+    <div class="note-editor">
+        <p class="empty-state note-missing">This note doesn't exist. <a href="/">Back to your notes</a></p>
+    </div>
+}
+else
+{
+    <PageTitle>@title — Aether</PageTitle>
+
+    <div class="note-editor">
+        <header class="pane-header note-header">
+            <a class="pane-back" href="/" aria-label="Back">←</a>
+
+            @* @bind copies the field's text into titleDraft when it changes (Enter, or
+               leaving the field), then @bind:after runs RenameAsync. @bind rather than
+               value + @onchange so that putting the old title back really updates the
+               box (see RenameAsync). *@
+            <input class="note-title" @bind="titleDraft" @bind:after="RenameAsync"
+                   maxlength="@VaultName.MaxLength" autocomplete="off" aria-label="Note title" />
+
+            <span class="save-status @(statusIsError ? "is-error" : "")" role="status">@status</span>
+
+            <div class="mode-switch" role="group" aria-label="View">
+                <button type="button" aria-pressed="@Pressed(EditorMode.Edit)"
+                        @onclick="() => SetModeAsync(EditorMode.Edit)">Edit</button>
+                <button type="button" class="mode-split-button" aria-pressed="@Pressed(EditorMode.Split)"
+                        @onclick="() => SetModeAsync(EditorMode.Split)">Split</button>
+                <button type="button" aria-pressed="@Pressed(EditorMode.Preview)"
+                        @onclick="() => SetModeAsync(EditorMode.Preview)">Preview</button>
+            </div>
+        </header>
+
+        @if (titleError is not null)
+        {
+            <p class="note-message" role="alert">@titleError</p>
+        }
+
+        @if (otherVersion is not null)
+        {
+            <div class="conflict-banner" role="alert">
+                <span>This note was changed somewhere else while you were editing.</span>
+                <button type="button" @onclick="KeepMyVersionAsync">Keep my version</button>
+                <button type="button" @onclick="UseOtherVersionAsync">Use the other version</button>
+            </div>
+        }
+
+        <div class="note-body @ModeClass">
+            @* CodeMirror builds the whole editor inside this div. Blazor only updates
+               what it rendered itself, and it renders nothing inside here, so it never
+               touches CodeMirror's content. Never put markup in this div. It is also
+               never removed (the view buttons only hide it with CSS): removing it would
+               throw the editor away, typing and undo history included. *@
+            <div class="editor-pane" @ref="editorElement"></div>
+
+            @* MarkupString puts the string into the page as raw HTML, tags and all.
+               That is only safe because MarkdownRenderer has already removed anything
+               dangerous (scripts, javascript: links). Never do this with unchecked text. *@
+            <article class="preview-pane markdown-body" @ref="previewElement">@((MarkupString)previewHtml)</article>
+        </div>
+    </div>
+}
+
+@code {
+    // A save that finds the note renamed or moved, but its text untouched, quietly
+    // tries again up to this many times.
+    private const int MaxSilentRetries = 3;
+
+    [Parameter]
+    public int NoteId { get; set; }
+
+    private int userId;
+    private bool loaded;
+    private bool notFound;
+
+    // The title as saved, and what the title box holds while it is being edited.
+    private string title = "";
+    private string titleDraft = "";
+    private string? titleError;
+
+    private string status = "";
+    private bool statusIsError;
+
+    private string previewHtml = "";
+
+    // ----- Saving -----
+
+    // One save at a time: each save needs the row version the previous one returned.
+    // (A SemaphoreSlim is a lock you can await, which a C# lock statement can't do.
+    // It isn't disposed in DisposeAsync because a save may still be running and
+    // would then fail to release it; there is nothing in it that needs disposing.)
+    private readonly SemaphoreSlim saveLock = new(1, 1);
+
+    // The database version our text is based on. Sent with every save, so the
+    // database can tell us when someone else has saved in between.
+    private byte[] rowVersion = [];
+
+    // The text as last loaded from, or saved to, the database.
+    private string baseContent = "";
+
+    // The newest text the editor has sent us. May not be saved yet.
+    private string latestText = "";
+
+    // True from OnEditorDirty until the OnEditorChanged that follows it: the
+    // browser has typing we haven't received yet.
+    private bool hasUnsentEdits;
+
+    // Set while the conflict banner is showing: the version saved somewhere else.
+    private Note? otherVersion;
+
+    // The note went to the trash while it was open. Stop saving.
+    private bool gone;
+
+    // ----- The editor in the browser -----
+
+    private ElementReference editorElement;
+    private ElementReference previewElement;
+    private IJSObjectReference? module;   // NoteEditor.razor.js
+    private IJSObjectReference? editor;   // the object create() returns
+    private DotNetObjectReference<NoteEditor>? dotNetRef;
+
+    // Starting CodeMirror. Null until it has begun, so it doubles as the
+    // "already started" flag.
+    private Task? editorStart;
+
+    private string ModeClass => Vault.EditorMode switch
+    {
+        EditorMode.Edit => "mode-edit",
+        EditorMode.Preview => "mode-preview",
+        _ => "mode-split",
+    };
+
+    // aria-pressed needs the words "true" or "false". Given a bool, Blazor would
+    // write the attribute with no value for true and leave it out for false.
+    private string Pressed(EditorMode mode) => Vault.EditorMode == mode ? "true" : "false";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vault.OnChange += OnVaultChanged;
+
+        userId = await Vault.GetUserIdAsync();
+        var note = await Notes.GetNoteAsync(userId, NoteId);
+
+        if (note is null)
+        {
+            notFound = true;
+        }
+        else
+        {
+            title = note.Title;
+            titleDraft = note.Title;
+            rowVersion = note.RowVersion;
+            baseContent = note.Content;
+            latestText = note.Content;
+            UpdatePreview();
+        }
+
+        loaded = true;
+    }
+
+    // Runs after every render. The first render happens while the note is still
+    // loading, before the editor's div exists, so firstRender is no use here:
+    // start CodeMirror on the first render that has the div, and only once.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (loaded && !notFound && editorStart is null)
+        {
+            editorStart = StartEditorAsync();
+            await editorStart;
+        }
+    }
+
+    private async Task StartEditorAsync()
+    {
+        try
+        {
+            // Load our JavaScript file as a module and keep a handle to it.
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Vault/NoteEditor.razor.js");
+
+            // Links to headings ("#tasks") in the preview; see the JavaScript for why.
+            // The preview element stays for the editor's whole life (the view buttons
+            // only hide it), so this is needed once.
+            await module.InvokeVoidAsync("handlePreviewLinks", previewElement);
+
+            // A handle the JavaScript can use to call this component's [JSInvokable] methods.
+            dotNetRef = DotNetObjectReference.Create(this);
+
+            editor = await module.InvokeAsync<IJSObjectReference>("create", editorElement, dotNetRef, latestText);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser tab was closed while the editor was starting.
+        }
+        catch (JSException ex)
+        {
+            // The script failed in the browser (for example, a file didn't load).
+            Logger.LogError(ex, "Couldn't start the editor for note {NoteId}", NoteId);
+            SetStatus("Couldn't start the editor", isError: true);
+            StateHasChanged();
+        }
+    }
+
+    // ----- Called from the browser -----
+    // [JSInvokable] methods must be public. They run on this component's own
+    // queue, like event handlers, so StateHasChanged can be called directly.
+
+    // The user has started typing after a pause.
+    [JSInvokable]
+    public void OnEditorDirty()
+    {
+        hasUnsentEdits = true;
+
+        // Keep "Changed elsewhere" and "in the trash" showing: they matter more.
+        if (otherVersion is null && !gone)
+        {
+            SetStatus("Unsaved changes");
+            StateHasChanged();
+        }
+    }
+
+    // The user has paused typing (or left the editor). text is the whole note.
+    [JSInvokable]
+    public async Task OnEditorChanged(string text)
+    {
+        hasUnsentEdits = false;
+        latestText = text;
+        UpdatePreview();
+        await SaveAsync(text);
+    }
+
+    // ----- Saving -----
+
+    // render: false when called from DisposeAsync. The component is being torn
+    // down then, and must not ask to be drawn again.
+    private async Task SaveAsync(string text, bool render = true)
+    {
+        await saveLock.WaitAsync();
+        try
+        {
+            // Don't save if a newer text arrived while this call waited for the lock
+            // (the call that brought it will save that one), while the conflict
+            // banner is waiting for an answer, or once the note is in the trash.
+            if (text != latestText || otherVersion is not null || gone)
+                return;
+
+            // Already in the database: typed and undone, or just saved by the call
+            // before this one.
+            if (text == baseContent)
+            {
+                ShowSaved();
+                return;
+            }
+
+            SetStatus("Saving…");
+            if (render)
+                StateHasChanged();
+
+            for (var attempt = 1; ; attempt++)
+            {
+                var result = await Notes.SaveContentAsync(userId, NoteId, text, rowVersion);
+
+                if (result.Outcome == SaveOutcome.Saved)
+                {
+                    rowVersion = result.Note!.RowVersion;
+                    baseContent = text;
+                    ShowSaved();
+                    break;
+                }
+
+                if (result.Outcome == SaveOutcome.Gone)
+                {
+                    gone = true;
+                    SetStatus("This note is in the trash", isError: true);
+                    break;
+                }
+
+                // Conflict: the note changed in the database since rowVersion.
+                var current = result.Note!;
+                if (current.Content == baseContent && attempt <= MaxSilentRetries)
+                {
+                    // Its text is the same as the text ours is based on, so only the
+                    // title or folder changed (perhaps from our own sidebar). Nothing
+                    // to ask the user: take the new version and save again.
+                    rowVersion = current.RowVersion;
+                    continue;
+                }
+
+                // Someone else changed the text. Stop and ask (the banner).
+                otherVersion = current;
+                SetStatus("Changed elsewhere", isError: true);
+                break;
+            }
+        }
+        catch (VaultRuleException ex)
+        {
+            SetStatus(ex.Message, isError: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't save note {NoteId}", NoteId);
+            SetStatus("Couldn't save", isError: true);
+        }
+        finally
+        {
+            saveLock.Release();
+            if (render)
+                StateHasChanged();
+        }
+    }
+
+    // After a save: "Saved", unless the user has typed more since it began.
+    private void ShowSaved() => SetStatus(hasUnsentEdits ? "Unsaved changes" : "Saved");
+
+    private void SetStatus(string text, bool isError = false)
+    {
+        status = text;
+        statusIsError = isError;
+    }
+
+    // ----- The conflict banner -----
+
+    private async Task KeepMyVersionAsync()
+    {
+        if (otherVersion is null)
+            return;
+
+        // Treat their version as the one ours is based on. The save then goes
+        // through, and our text replaces theirs.
+        rowVersion = otherVersion.RowVersion;
+        baseContent = otherVersion.Content;
+        otherVersion = null;
+
+        await SaveAsync(latestText);
+    }
+
+    private async Task UseOtherVersionAsync()
+    {
+        // Hold the lock so no save can start halfway through the swap.
+        await saveLock.WaitAsync();
+        try
+        {
+            // Checked after taking the lock: a double click may have done it already.
+            if (otherVersion is null || editor is null)
+                return;
+
+            var other = otherVersion;
+            await editor.InvokeVoidAsync("setText", other.Content);
+
+            latestText = other.Content;
+            baseContent = other.Content;
+            rowVersion = other.RowVersion;
+            hasUnsentEdits = false;
+            otherVersion = null;
+            SetStatus("Saved");
+            UpdatePreview();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone; there is nothing left to update.
+        }
+        finally
+        {
+            saveLock.Release();
+        }
+    }
+
+    // ----- Preview -----
+
+    // Rendering markdown takes a little work, so it is skipped while the preview is hidden.
+    private void UpdatePreview()
+    {
+        if (Vault.EditorMode != EditorMode.Edit)
+            previewHtml = MarkdownRenderer.ToHtml(latestText);
+    }
+
+    private async Task SetModeAsync(EditorMode mode)
+    {
+        // The preview isn't updated while it is hidden. When it is about to appear,
+        // bring it up to date first, from the editor itself: it may hold typing from
+        // the last half second that hasn't been sent to us yet.
+        if (Vault.EditorMode == EditorMode.Edit && mode != EditorMode.Edit)
+        {
+            var text = latestText;
+            if (editor is not null)
+            {
+                try
+                {
+                    text = await editor.InvokeAsync<string>("getText");
+                }
+                catch (JSDisconnectedException)
+                {
+                    return;
+                }
+            }
+            previewHtml = MarkdownRenderer.ToHtml(text);
+        }
+
+        Vault.EditorMode = mode;
+    }
+
+    // ----- Title -----
+
+    private async Task RenameAsync()
+    {
+        titleError = null;
+        var newTitle = titleDraft.Trim();
+
+        // An empty box puts the old title back; an unchanged title needs no save.
+        // (This is where @bind matters: Blazor knows the box now holds what the user
+        // typed, so setting titleDraft back really changes what the box shows.)
+        if (newTitle.Length == 0 || newTitle == title)
+        {
+            titleDraft = title;
+            return;
+        }
+
+        try
+        {
+            if (await Notes.RenameAsync(userId, NoteId, newTitle))
+            {
+                title = newTitle;
+                titleDraft = newTitle;
+                await Vault.ReloadAsync(); // so the sidebar shows the new name
+            }
+            else
+            {
+                titleDraft = title;
+                gone = true;
+                SetStatus("This note is in the trash", isError: true);
+            }
+        }
+        catch (VaultRuleException ex)
+        {
+            titleError = ex.Message;
+            titleDraft = title;
+        }
+    }
+
+    // The vault changed somewhere (often the sidebar). If this note was renamed
+    // there, show the new title. OnChange can be raised from any code, so
+    // InvokeAsync runs the update on this component's own queue.
+    private void OnVaultChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            var summary = Vault.Notes.FirstOrDefault(n => n.Id == NoteId);
+            if (summary is null || summary.Title == title)
+                return;
+
+            title = summary.Title;
+            titleDraft = summary.Title;
+            StateHasChanged();
+        });
+    }
+
+    // ----- Leaving the note -----
+
+    // Called from DisposeAsync only. The component is being removed, so it must not
+    // call StateHasChanged, and an exception must not escape: log it and carry on.
+    private async Task KeepMyVersionAsNewNoteAsync(Note original)
+    {
+        var newTitle = $"{original.Title} (my version)";
+        try
+        {
+            try
+            {
+                await Notes.CreateWithContentAsync(userId, original.FolderId, newTitle, latestText);
+            }
+            catch (VaultRuleException) when (original.FolderId is not null)
+            {
+                // The folder was deleted in the meantime: use the top level instead.
+                await Notes.CreateWithContentAsync(userId, null, newTitle, latestText);
+            }
+
+            await Vault.ReloadAsync(); // so the new note shows in the sidebar
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't keep the unsaved version of note {NoteId}", NoteId);
+        }
+    }
+
+    // Blazor calls this when the component is removed: another note was opened,
+    // the user went elsewhere, or the browser tab closed.
+    public async ValueTask DisposeAsync()
+    {
+        Vault.OnChange -= OnVaultChanged;
+
+        // If CodeMirror is still starting, let it finish, so it can be shut down below.
+        if (editorStart is not null)
+            await editorStart;
+
+        if (editor is not null)
+        {
+            try
+            {
+                // Typing from the last moment, which the pause would have sent.
+                var pending = await editor.InvokeAsync<string?>("takePending");
+                if (pending is not null)
+                    latestText = pending;
+            }
+            catch (JSDisconnectedException)
+            {
+                // The tab is gone, and any typing it hadn't sent went with it.
+            }
+        }
+
+        // Save anything the database doesn't have yet: that last typing, or a save
+        // that failed. Not while the conflict banner is up, because that would
+        // overwrite the other version without asking.
+        if (latestText != baseContent && otherVersion is null && !gone)
+            await SaveAsync(latestText, render: false);
+
+        // The banner is still up, so the user is leaving without choosing. Their text
+        // can't go over the other version, and throwing it away would lose it: keep it
+        // as a note of its own beside the original.
+        if (otherVersion is not null && latestText != otherVersion.Content)
+            await KeepMyVersionAsNewNoteAsync(otherVersion);
+
+        try
+        {
+            if (editor is not null)
+            {
+                await editor.InvokeVoidAsync("destroy");
+                await editor.DisposeAsync();
+            }
+            if (module is not null)
+                await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone, and the editor with it.
+        }
+
+        // After this, calls from the JavaScript fail (it ignores the failure).
+        dotNetRef?.Dispose();
+    }
+}

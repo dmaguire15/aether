@@ -1,0 +1,92 @@
+@page "/trash"
+@layout VaultLayout
+@implements IDisposable
+@inject TrashService TrashService
+@inject VaultState Vault
+
+<PageTitle>Trash — Aether</PageTitle>
+
+<header class="pane-header">
+    @* Only shown on narrow screens, where the sidebar is hidden while this
+       page is open. Going home brings the sidebar back. *@
+    <a class="pane-back" href="/" aria-label="Back">←</a>
+    <h1 class="pane-title">Trash</h1>
+</header>
+
+<div class="pane-scroll">
+    @if (items is null)
+    {
+        <p class="trash-note">Loading…</p>
+    }
+    else if (items.Count == 0)
+    {
+        <p class="trash-note">The trash is empty.</p>
+    }
+    else
+    {
+        <p class="trash-note">Restoring a folder brings back everything that was in it.</p>
+
+        <ul class="trash-list">
+            @foreach (var item in items)
+            {
+                @* Kind as well as Id: a folder and a note can have the same id. *@
+                <li @key="(item.Kind, item.Id)" class="trash-item">
+                    <span class="trash-icon" aria-hidden="true">@(item.Kind == TrashKind.Folder ? "📁" : "📄")</span>
+                    <span class="trash-text">
+                        <span class="trash-name">@item.Name</span>
+                        <span class="trash-date">Deleted @FormatUtc(item.DeletedAt)</span>
+                    </span>
+                    <button class="header-button" @onclick="() => RestoreAsync(item)">Restore</button>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    // Null until the first load has finished.
+    private List<TrashItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vault.OnChange += OnVaultChanged;
+        await RefreshAsync();
+    }
+
+    // The sidebar stays usable beside this page, so something can be sent to
+    // the trash while it is open. Every change to the vault ends with
+    // Vault.ReloadAsync, which raises OnChange: reload the list then too.
+    // InvokeAsync runs it on this component's own Blazor dispatcher.
+    private void OnVaultChanged() => InvokeAsync(RefreshAsync);
+
+    public void Dispose() => Vault.OnChange -= OnVaultChanged;
+
+    private async Task RefreshAsync()
+    {
+        var userId = await Vault.GetUserIdAsync();
+        items = await TrashService.GetItemsAsync(userId);
+        StateHasChanged();
+    }
+
+    private async Task RestoreAsync(TrashItem item)
+    {
+        var userId = await Vault.GetUserIdAsync();
+
+        // False means it had already been restored (a double click, or another
+        // tab). Either way the reload below shows how things are now.
+        if (item.Kind == TrashKind.Folder)
+            await TrashService.RestoreFolderAsync(userId, item.Id);
+        else
+            await TrashService.RestoreNoteAsync(userId, item.Id);
+
+        // Puts the item back in the sidebar and, through OnVaultChanged above,
+        // refreshes this list as well.
+        await Vault.ReloadAsync();
+    }
+
+    // The database stores times in UTC. InvariantCulture keeps the ":" a colon
+    // whatever the server's language settings: in a format string, ":" means
+    // "the local time separator", which isn't a colon everywhere.
+    private static string FormatUtc(DateTime utc) =>
+        utc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+}

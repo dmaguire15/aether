@@ -1,0 +1,79 @@
+@* The main screen: the sidebar, and beside it the current page (@Body).
+
+   A nested layout. Pages that say @layout VaultLayout appear inside it, and
+   it in turn appears inside MainLayout (which applies the theme). Blazor keeps
+   the same VaultLayout, and the same Sidebar inside it, while you move from
+   page to page, so the tree keeps its open folders. *@
+@inherits LayoutComponentBase
+@layout MainLayout
+@implements IDisposable
+@inject VaultState Vault
+@inject NavigationManager Nav
+
+@if (!Vault.Loaded)
+{
+    <p class="vault-loading">Loading…</p>
+}
+else
+{
+    @* pane-open: on a narrow screen there is room for only one of the two,
+       so the CSS shows the sidebar on the home page and the main pane on
+       every other page. Wide screens ignore it and show both. *@
+    <div class="vault-shell @(IsHome ? "" : "pane-open")">
+        <Sidebar ActiveNoteId="ActiveNoteId" />
+        <main class="vault-main">
+            @Body
+        </main>
+    </div>
+}
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+
+        // The first render happens straight away, before this finishes; that
+        // is when "Loading…" shows. Blazor renders again once it has finished.
+        await Vault.ReloadAsync();
+    }
+
+    // The properties below read the address fresh from NavigationManager every
+    // time they're used, so they can never be out of date. LocationChanged is
+    // only the signal to render again.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+
+    // The address without the site's base, query string or #fragment, and
+    // without slashes at either end: "" on the home page, "note/12", "trash".
+    private string CurrentPath
+    {
+        get
+        {
+            var path = Nav.ToBaseRelativePath(Nav.Uri);
+            var end = path.IndexOfAny(['?', '#']);
+            if (end >= 0)
+                path = path[..end];
+            return path.Trim('/');
+        }
+    }
+
+    private bool IsHome => CurrentPath.Length == 0;
+
+    // The note being shown, read from an address like "note/12". Null otherwise.
+    private int? ActiveNoteId
+    {
+        get
+        {
+            var parts = CurrentPath.Split('/');
+            if (parts.Length == 2
+                && parts[0].Equals("note", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(parts[1], out var id))
+            {
+                return id;
+            }
+            return null;
+        }
+    }
+}

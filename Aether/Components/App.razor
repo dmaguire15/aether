@@ -5,7 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["css/vault.css"]" />
+    <link rel="stylesheet" href="@Assets["css/editor.css"]" />
     <link rel="stylesheet" href="@Assets["Aether.styles.css"]" />
     <ImportMap />
     <HeadOutlet @rendermode="PageRenderMode" />
@@ -25,6 +28,12 @@
     // Every page is interactive (live connection to the server) except the ones
     // marked [ExcludeFromInteractiveRouting]: the sign-in pages, which have to be
     // plain HTTP requests so they can set the login cookie.
+    //
+    // prerender: false means a page is rendered once, over the live connection,
+    // instead of once as plain HTML and then again when the connection opens.
+    // That keeps the editor simple: JavaScript is always available when it runs.
+    private static readonly IComponentRenderMode Interactive = new InteractiveServerRenderMode(prerender: false);
+
     private IComponentRenderMode? PageRenderMode =>
-        HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
+        HttpContext.AcceptsInteractiveRouting() ? Interactive : null;
 }

@@ -3,93 +3,101 @@ using Aether.Services;
 namespace Aether.Tests;
 
 // The one rule these tests exist for: a user can only reach their own data.
-public sealed class OwnershipTests(TestDatabase db) : IClassFixture<TestDatabase>
+// Alice owns everything here; Bob tries each door.
+[Collection(DatabaseCollection.Name)]
+public sealed class OwnershipTests(TestDatabase db)
 {
     private readonly FolderService folders = new(db);
     private readonly NoteService notes = new(db);
+    private readonly TrashService trash = new(db);
 
     [Fact]
-    public async Task Folder_list_contains_only_the_callers_folders()
+    public async Task Lists_contain_only_the_callers_own_items()
     {
-        var alice = await db.AddUserAsync("alice-list@example.com");
-        var bob = await db.AddUserAsync("bob-list@example.com");
-        await db.AddFolderAsync(alice, "Alice's recipes");
-        await db.AddFolderAsync(bob, "Bob's taxes");
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        await folders.CreateAsync(alice, null, "Recipes");
+        await notes.CreateAsync(alice, null, "Shopping");
 
-        var result = await folders.GetFoldersAsync(alice);
-
-        Assert.Equal(["Alice's recipes"], result.Select(f => f.Name));
+        Assert.Empty(await folders.GetFoldersAsync(bob));
+        Assert.Empty(await notes.GetSummariesAsync(bob));
+        Assert.Single(await folders.GetFoldersAsync(alice));
+        Assert.Single(await notes.GetSummariesAsync(alice));
     }
 
     [Fact]
-    public async Task Another_users_folder_cannot_be_opened_by_id()
+    public async Task Another_users_folder_and_note_cannot_be_opened()
     {
-        var alice = await db.AddUserAsync("alice-folder@example.com");
-        var bob = await db.AddUserAsync("bob-folder@example.com");
-        var bobsFolder = await db.AddFolderAsync(bob, "Private");
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        var folder = await folders.CreateAsync(alice, null, "Private");
+        var note = await notes.CreateAsync(alice, folder.Id, "Secret");
 
-        Assert.Null(await folders.GetFolderAsync(alice, bobsFolder.Id));
-        Assert.NotNull(await folders.GetFolderAsync(bob, bobsFolder.Id));
+        Assert.Null(await folders.GetFolderAsync(bob, folder.Id));
+        Assert.Null(await notes.GetNoteAsync(bob, note.Id));
     }
 
     [Fact]
-    public async Task Note_list_contains_only_the_callers_notes()
+    public async Task Another_users_folder_cannot_be_changed()
     {
-        var alice = await db.AddUserAsync("alice-notes@example.com");
-        var bob = await db.AddUserAsync("bob-notes@example.com");
-        await db.AddNoteAsync(alice, folderId: null, "Alice's note");
-        await db.AddNoteAsync(bob, folderId: null, "Bob's note");
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        var folder = await folders.CreateAsync(alice, null, "Private");
 
-        var result = await notes.GetNotesInFolderAsync(alice, folderId: null);
+        Assert.False(await folders.RenameAsync(bob, folder.Id, "Mine now"));
+        Assert.False(await folders.MoveAsync(bob, folder.Id, null));
+        Assert.False(await folders.TrashAsync(bob, folder.Id));
 
-        Assert.Equal(["Alice's note"], result.Select(n => n.Title));
+        var after = await folders.GetFolderAsync(alice, folder.Id);
+        Assert.Equal("Private", after?.Name);
     }
 
     [Fact]
-    public async Task Notes_in_another_users_folder_are_not_listed()
+    public async Task Another_users_note_cannot_be_changed()
     {
-        var alice = await db.AddUserAsync("alice-peek@example.com");
-        var bob = await db.AddUserAsync("bob-peek@example.com");
-        var bobsFolder = await db.AddFolderAsync(bob, "Journal");
-        await db.AddNoteAsync(bob, bobsFolder.Id, "Monday");
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        var note = await notes.CreateAsync(alice, null, "Secret");
 
-        Assert.Empty(await notes.GetNotesInFolderAsync(alice, bobsFolder.Id));
-        Assert.Single(await notes.GetNotesInFolderAsync(bob, bobsFolder.Id));
+        Assert.False(await notes.RenameAsync(bob, note.Id, "Mine now"));
+        Assert.False(await notes.MoveAsync(bob, note.Id, null));
+        Assert.False(await notes.TrashAsync(bob, note.Id));
+        var save = await notes.SaveContentAsync(bob, note.Id, "overwritten", note.RowVersion);
+        Assert.Equal(SaveOutcome.Gone, save.Outcome);
+
+        var after = await notes.GetNoteAsync(alice, note.Id);
+        Assert.Equal("Secret", after?.Title);
+        Assert.Equal("", after?.Content);
     }
 
     [Fact]
-    public async Task Another_users_note_cannot_be_opened_by_id()
+    public async Task Nothing_can_be_put_into_another_users_folder()
     {
-        var alice = await db.AddUserAsync("alice-note@example.com");
-        var bob = await db.AddUserAsync("bob-note@example.com");
-        var bobsNote = await db.AddNoteAsync(bob, folderId: null, "Secret");
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        var alicesFolder = await folders.CreateAsync(alice, null, "Private");
+        var bobsFolder = await folders.CreateAsync(bob, null, "Bob's folder");
+        var bobsNote = await notes.CreateAsync(bob, null, "Bob's note");
 
-        Assert.Null(await notes.GetNoteAsync(alice, bobsNote.Id));
-        Assert.NotNull(await notes.GetNoteAsync(bob, bobsNote.Id));
+        await Assert.ThrowsAsync<VaultRuleException>(() => folders.CreateAsync(bob, alicesFolder.Id, "Sneaky"));
+        await Assert.ThrowsAsync<VaultRuleException>(() => notes.CreateAsync(bob, alicesFolder.Id, "Sneaky"));
+        await Assert.ThrowsAsync<VaultRuleException>(() => folders.MoveAsync(bob, bobsFolder.Id, alicesFolder.Id));
+        await Assert.ThrowsAsync<VaultRuleException>(() => notes.MoveAsync(bob, bobsNote.Id, alicesFolder.Id));
     }
 
     [Fact]
-    public async Task Trashed_folders_and_notes_are_hidden()
+    public async Task Another_users_trash_cannot_be_seen_or_restored()
     {
-        var alice = await db.AddUserAsync("alice-trash@example.com");
-        var trashedFolder = await db.AddFolderAsync(alice, "Old", trashed: true);
-        var trashedNote = await db.AddNoteAsync(alice, folderId: null, "Old note", trashed: true);
+        var alice = await db.AddUserAsync();
+        var bob = await db.AddUserAsync();
+        var folder = await folders.CreateAsync(alice, null, "Old");
+        var note = await notes.CreateAsync(alice, null, "Old note");
+        await folders.TrashAsync(alice, folder.Id);
+        await notes.TrashAsync(alice, note.Id);
 
-        Assert.Empty(await folders.GetFoldersAsync(alice));
-        Assert.Null(await folders.GetFolderAsync(alice, trashedFolder.Id));
-        Assert.Empty(await notes.GetNotesInFolderAsync(alice, folderId: null));
-        Assert.Null(await notes.GetNoteAsync(alice, trashedNote.Id));
-    }
-
-    [Fact]
-    public async Task A_trashed_folder_does_not_block_reusing_its_name()
-    {
-        var alice = await db.AddUserAsync("alice-reuse@example.com");
-        await db.AddFolderAsync(alice, "Projects", trashed: true);
-
-        await db.AddFolderAsync(alice, "Projects");
-
-        await Assert.ThrowsAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(
-            () => db.AddFolderAsync(alice, "Projects"));
+        Assert.Empty(await trash.GetItemsAsync(bob));
+        Assert.False(await trash.RestoreFolderAsync(bob, folder.Id));
+        Assert.False(await trash.RestoreNoteAsync(bob, note.Id));
+        Assert.Equal(2, (await trash.GetItemsAsync(alice)).Count);
     }
 }

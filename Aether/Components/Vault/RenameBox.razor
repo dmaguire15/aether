@@ -1,0 +1,96 @@
+@* The text box a tree row shows in place of its name while it is being renamed.
+   One RenameBox lives for exactly one rename: the row adds it when renaming
+   starts and removes it when renaming ends. *@
+
+@* onfocus (no @) is a plain HTML attribute: the browser runs that bit of
+   JavaScript itself when the box gets focus, selecting the text so typing
+   replaces it. No round trip to the server, no .js file. *@
+<input class="rename-input"
+       @ref="input"
+       @bind="text"
+       @bind:event="oninput"
+       @onkeydown="OnKeyDown"
+       @onblur="CommitAsync"
+       onfocus="this.select()"
+       maxlength="@VaultName.MaxLength"
+       autocomplete="off"
+       spellcheck="false"
+       aria-label="New name" />
+
+@code {
+    [Parameter, EditorRequired]
+    public string CurrentName { get; set; } = "";
+
+    // Called with the new name, trimmed, when the user confirms a real change.
+    [Parameter]
+    public EventCallback<string> OnCommit { get; set; }
+
+    // Called when the user backs out: Escape, or an empty or unchanged name.
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    // A handle on the <input> in the browser, filled in by @ref when it renders.
+    private ElementReference input;
+
+    // @bind:event="oninput" updates this on every keystroke (the default is
+    // only when the box loses focus), so it is already up to date when Enter
+    // arrives.
+    private string text = "";
+
+    // Set once the box has given its answer. Enter commits and the box is
+    // removed, and the browser may then report that the box lost focus. Without
+    // this flag that blur would send the same rename a second time.
+    private bool finished;
+
+    protected override void OnInitialized() => text = CurrentName;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The <input> only exists in the browser after the first render, so
+        // this is the earliest moment it can be focused. The box is created
+        // fresh for each rename, so "first render" means "once per rename".
+        if (firstRender)
+        {
+            try
+            {
+                await input.FocusAsync();
+            }
+            catch (JSException)
+            {
+                // The box was already gone by the time the browser got the
+                // request (the rename ended very quickly). Nothing to focus.
+            }
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await CommitAsync();
+        else if (e.Key == "Escape")
+            await CancelAsync();
+    }
+
+    // Enter, or leaving the box.
+    private async Task CommitAsync()
+    {
+        if (finished)
+            return;
+        finished = true;
+
+        var name = text.Trim();
+        if (name.Length == 0 || name == CurrentName)
+            await OnCancel.InvokeAsync();
+        else
+            await OnCommit.InvokeAsync(name);
+    }
+
+    private async Task CancelAsync()
+    {
+        if (finished)
+            return;
+        finished = true;
+
+        await OnCancel.InvokeAsync();
+    }
+}

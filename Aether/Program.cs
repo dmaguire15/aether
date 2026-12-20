@@ -10,12 +10,17 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    // The editor sends a note's whole text over the live connection when it
+    // saves. The default limit for one message is 32 KB, which a long note exceeds.
+    .AddHubOptions(options => options.MaximumReceiveMessageSize = 4 * 1024 * 1024);
 
 builder.Services.AddScoped<ThemeState>();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<FolderService>();
 builder.Services.AddScoped<NoteService>();
+builder.Services.AddScoped<TrashService>();
+builder.Services.AddScoped<VaultState>();
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
 {

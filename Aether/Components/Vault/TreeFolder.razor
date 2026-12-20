@@ -1,0 +1,165 @@
+@* One folder in the sidebar tree: its row and, when it is expanded, everything
+   inside it. It draws its subfolders with <TreeFolder>, i.e. with itself,
+   which is how the tree goes to any depth.
+
+   It keeps no state of its own. Whether it is expanded, renaming, showing its
+   menu, being dragged or about to take a drop is all held by the Sidebar,
+   which it reaches through the cascading parameter below. *@
+
+@* ondragstart without the @ is a plain HTML attribute: a line of JavaScript the
+   browser runs itself when a drag starts. Firefox won't start a drag unless the
+   page puts some data on it, which C# can't do (Blazor only tells the server
+   that the drag started); effectAllowed = 'move' makes the pointer show "move"
+   rather than "copy".
+
+   It is here on the <li> because the row below already has Blazor's
+   @ondragstart, and an element can't have both; the row's dragstart bubbles up
+   to here. So does any other drag that starts inside the <li>, such as text
+   selected in the rename box being dragged, which must keep its own data:
+   hence the check that it is a row being dragged. *@
+<li ondragstart="if (event.target.classList.contains('tree-row')) { event.dataTransfer.setData('text/plain', ''); event.dataTransfer.effectAllowed = 'move'; }">
+    @* draggable needs the words "true"/"false", like aria-expanded below. *@
+    <div class="tree-row @(MenuOpen ? "menu-open" : "") @(Dragged ? "dragging" : "") @(DropTarget ? "drop-target" : "")"
+         style="--depth: @Depth"
+         draggable="@(Sidebar.CanDrag(Item) ? "true" : "false")"
+         @ondragstart="() => Sidebar.StartDrag(Item, Folder.ParentId)"
+         @ondragend="Sidebar.EndDrag">
+        @if (Sidebar.IsRenaming(Item))
+        {
+            <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true">›</span>
+            <RenameBox CurrentName="@Folder.Name"
+                       OnCommit="name => Sidebar.RenameAsync(Item, name)"
+                       OnCancel="Sidebar.CancelRename" />
+        }
+        else
+        {
+            @* aria-expanded needs the words "true"/"false". Given a bool, Blazor
+               would write the attribute with no value, or leave it out. *@
+            <button class="tree-label"
+                    aria-expanded="@(Expanded ? "true" : "false")"
+                    @onclick="() => Sidebar.ToggleFolder(Folder.Id)">
+                <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true">›</span>
+                <span class="tree-name">@Folder.Name</span>
+            </button>
+        }
+
+        @* A sibling of the row's button, not inside it, so clicking it never
+           counts as a click on the row. *@
+        <button class="tree-more"
+                title="More actions"
+                aria-label="More actions for @Folder.Name"
+                aria-expanded="@(MenuOpen ? "true" : "false")"
+                @onclick="() => Sidebar.ToggleMenu(Item)">⋯</button>
+
+        @if (MenuOpen)
+        {
+            @* tabindex="-1": a div can't normally take the keyboard focus. This
+               lets OnAfterRenderAsync give it the focus, without adding it to
+               the Tab order. *@
+            <div class="tree-menu" tabindex="-1" @ref="menu" @onkeydown="CloseMenuOnEscape">
+                <button @onclick="() => Sidebar.CreateNoteAsync(Folder.Id)">New note</button>
+                <button @onclick="() => Sidebar.CreateFolderAsync(Folder.Id)">New folder</button>
+                <button @onclick="() => Sidebar.StartRename(Item)">Rename</button>
+                <button @onclick="() => Sidebar.OpenMove(Item, Folder.Name, Folder.ParentId)">Move to…</button>
+                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)">Move to trash</button>
+            </div>
+        }
+
+        @* Only while something that could go into this folder is being dragged:
+           an invisible layer over the whole row that takes the drop (see "Drag
+           and drop" in Sidebar.razor).
+
+           Why a separate, empty element rather than handlers on the row itself:
+           dragenter and dragleave also fire whenever the pointer crosses from
+           one child element to another (from the name to the ⋯ button, say), so
+           a row with children hears a stream of "left" and "entered" while the
+           pointer is still on it, and the highlight would flicker. The cover
+           has no children, so it hears one dragenter coming in and one
+           dragleave going out. *@
+        @if (Sidebar.CanDropInto(Folder.Id))
+        {
+            <div class="tree-drop-cover"
+                 @ondragenter="() => Sidebar.DragEnterAsync(Folder.Id)"
+                 @ondragenter:preventDefault="true"
+                 @ondragleave="() => Sidebar.DragLeave(Folder.Id)"
+                 @ondragover:preventDefault="true"
+                 @ondrop="() => Sidebar.DropAsync(Folder.Id)"></div>
+        }
+    </div>
+
+    @if (Expanded)
+    {
+        <ul class="tree-list">
+            @* @key tells Blazor which row is which when the list changes (after a
+               rename re-sorts it, say), so each component stays with its own
+               folder or note. A TreeItem rather than a bare id, because a
+               folder and a note in the same list can have the same id. *@
+            @foreach (var child in Sidebar.ChildFolders(Folder.Id))
+            {
+                <TreeFolder @key="TreeItem.ForFolder(child.Id)" Folder="child" Depth="@(Depth + 1)" />
+            }
+            @foreach (var note in Sidebar.ChildNotes(Folder.Id))
+            {
+                <TreeNote @key="TreeItem.ForNote(note.Id)" Note="note" Depth="@(Depth + 1)" />
+            }
+        </ul>
+    }
+</li>
+
+@code {
+    // Handed down by the <CascadingValue> in Sidebar.razor to every component
+    // beneath it, at any depth, without each level passing it on by hand.
+    [CascadingParameter]
+    public Sidebar Sidebar { get; set; } = default!;
+
+    // Folder is an object, and Blazor can't tell whether an object has changed,
+    // so it re-renders this row every time the Sidebar re-renders. That is what
+    // keeps every row in step with the Sidebar's state.
+    [Parameter, EditorRequired]
+    public Folder Folder { get; set; } = default!;
+
+    // How far in the row is indented: 0 at the top level.
+    [Parameter]
+    public int Depth { get; set; }
+
+    private TreeItem Item => TreeItem.ForFolder(Folder.Id);
+    private bool Expanded => Sidebar.IsExpanded(Folder.Id);
+    private bool MenuOpen => Sidebar.IsMenuOpen(Item);
+    private bool Dragged => Sidebar.IsBeingDragged(Item);
+    private bool DropTarget => Sidebar.IsDropTarget(Folder.Id);
+
+    // The open menu in the browser, filled in by @ref.
+    private ElementReference menu;
+
+    // Whether the menu was open at the previous render, to spot the render that opens it.
+    private bool menuWasOpen;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var justOpened = MenuOpen && !menuWasOpen;
+        menuWasOpen = MenuOpen;
+
+        // Give the new menu the keyboard focus. The browser then scrolls the tree
+        // so the whole menu can be seen: on a row at the bottom of a long tree the
+        // menu would otherwise hang below the visible part, out of reach (the
+        // invisible backdrop stops the mouse wheel from scrolling to it). It also
+        // makes Escape close the menu straight after clicking ⋯.
+        if (justOpened)
+        {
+            try
+            {
+                await menu.FocusAsync();
+            }
+            catch (JSException)
+            {
+                // The menu closed again before the browser got the request.
+            }
+        }
+    }
+
+    private void CloseMenuOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            Sidebar.CloseMenu();
+    }
+}

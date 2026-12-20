@@ -1,0 +1,15 @@
+@page "/note/{NoteId:int}"
+@layout VaultLayout
+
+@* When you go from /note/1 to /note/2, Blazor keeps this page and only changes
+   NoteId. @key changes that for the editor: a different key means "a different
+   thing", so Blazor throws the old NoteEditor away (running its DisposeAsync,
+   which saves anything unsaved) and builds a fresh one. That way each NoteEditor
+   deals with exactly one note for its whole life and never has to reset itself. *@
+<NoteEditor @key="NoteId" NoteId="NoteId" />
+
+@code {
+    // Filled in from the {NoteId} part of the address.
+    [Parameter]
+    public int NoteId { get; set; }
+}

@@ -1,46 +1,43 @@
 @page "/"
+@layout VaultLayout
+@inject VaultState Vault
+@inject NoteService Notes
 @inject NavigationManager Nav
-@inject ThemeState Theme
-@inject CurrentUser CurrentUser
-@inject FolderService Folders
 
 <PageTitle>Aether</PageTitle>
 
-<header class="app-header">
-    <h1 class="brand">Aether</h1>
-    <button class="theme-toggle" title="Toggle dark mode" @onclick="Theme.Toggle">
-        @(Theme.IsDark ? "☀️" : "🌙")
-    </button>
-    <LogoutButton />
-</header>
+@* What the main pane shows when no note is open. On a narrow screen this page
+   isn't visible at all: the sidebar fills the screen instead (see VaultLayout). *@
+<div class="pane-scroll">
+    <div class="home-empty">
+        <p>Select a note, or create one.</p>
+        <button class="primary-button" @onclick="CreateNoteAsync">New note</button>
 
-<main class="folder-page">
-    <button class="primary-button" @onclick="AddFolder">New folder</button>
-
-    <div class="folder-grid">
-        @foreach (var folder in folders)
+        @if (error is not null)
         {
-            <div class="folder-card" @ondblclick="() => Open(folder)">
-                <span class="folder-icon">📁</span>
-                <span class="folder-name">@folder.Name</span>
-            </div>
+            <p class="form-error" role="alert">@error</p>
         }
     </div>
-</main>
+</div>
 
 @code {
-    private List<Folder> folders = [];
+    private string? error;
 
-    protected override async Task OnInitializedAsync()
+    // A new note at the top level of the vault, then straight to it.
+    private async Task CreateNoteAsync()
     {
-        var userId = await CurrentUser.GetIdAsync();
-        folders = await Folders.GetFoldersAsync(userId);
-    }
+        try
+        {
+            var userId = await Vault.GetUserIdAsync();
+            var note = await Notes.CreateAsync(userId, folderId: null);  // null title = "Untitled"
 
-    private void Open(Folder folder) => Nav.NavigateTo($"/folder/{folder.Id}");
-
-    private void AddFolder()
-    {
-        // Phase 1.
+            // So the sidebar lists the new note before its page opens.
+            await Vault.ReloadAsync();
+            Nav.NavigateTo($"/note/{note.Id}");
+        }
+        catch (VaultRuleException ex)
+        {
+            error = ex.Message;
+        }
     }
 }

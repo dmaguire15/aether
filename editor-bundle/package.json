@@ -1,0 +1,22 @@
+{
+  "name": "aether-editor-bundle",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Builds the single CodeMirror 6 file used by the Aether note editor.",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild index.js --bundle --format=esm --minify --outfile=../Aether/wwwroot/lib/codemirror/codemirror.js"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

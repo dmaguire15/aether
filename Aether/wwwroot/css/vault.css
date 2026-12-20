@@ -1,0 +1,624 @@
+/* ===== Main screen: sidebar + main pane =====
+   VaultLayout renders:
+
+     .vault-shell          the whole window, a row of two
+       aside.sidebar       the folder tree (Sidebar.razor)
+       main.vault-main     the current page (@Body)
+
+   Wide screens (768px and up) show both side by side. Narrow screens show one
+   at a time: the sidebar on the home page, the main pane everywhere else.
+   VaultLayout adds .pane-open to the shell whenever it is away from home.
+
+   Colours come only from the variables in app.css, so dark mode just works. */
+
+/* Exactly one screen tall. The page itself never scrolls; only the tree and
+   each page's .pane-scroll area do. 100dvh is the height actually visible on
+   a phone, where 100vh would include the space under the browser's toolbars. */
+.vault-shell {
+    display: flex;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+/* app.css gives .app-root a minimum height of 100vh, which on a phone is
+   taller than the screen and would let the page scroll a little. On this
+   screen, match the shell instead. */
+.app-root:has(> .vault-shell) {
+    min-height: 100dvh;
+}
+
+.vault-loading {
+    margin: 0;
+    padding: 1.5rem;
+    color: var(--muted);
+}
+
+/* ===== Shared by the pages in the main pane =====
+   The note editor relies on these four names. */
+
+/* The main pane. Each page inside it handles its own scrolling. */
+.vault-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* The bar across the top of a page. The same min-height as .sidebar-header,
+   so the line under the sidebar's header and the line under the page's header
+   meet in one straight line. */
+.pane-header {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    min-height: 3.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.pane-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+/* Back to the sidebar. Only needed (and only shown) on narrow screens. */
+.pane-back {
+    display: none;
+    padding: 0.2rem 0.45rem;
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 1.2rem;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.pane-back:hover {
+    background: var(--bg);
+}
+
+/* The part of a page that scrolls. */
+.pane-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+/* ===== Sidebar ===== */
+
+.sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 280px;
+    flex-shrink: 0;
+    min-height: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+}
+
+/* min-height: matches .pane-header, see there. */
+.sidebar-header {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    min-height: 3.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.sidebar-brand {
+    margin-right: auto;
+    font-weight: 600;
+    letter-spacing: 0.1rem;
+}
+
+.sidebar-button {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.85rem;
+    transition: background 0.12s ease;
+}
+
+.sidebar-button:hover {
+    background: var(--bg);
+}
+
+/* Only the tree scrolls; the header and footer stay where they are. A column
+   of its own, so that during a drag the top-level drop area can stretch over
+   the empty space below the rows (see .tree-top-drop). */
+.sidebar-tree {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 0.4rem 0;
+}
+
+.tree-empty {
+    margin: 0;
+    padding: 0.5rem 1rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.tree-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0.25rem 0.75rem 0.5rem;
+    color: var(--danger);
+    font-size: 0.85rem;
+}
+
+.tree-error > span {
+    flex: 1;
+}
+
+.tree-error-dismiss {
+    background: none;
+    border: none;
+    padding: 0 0.2rem;
+    color: inherit;
+    line-height: 1.2;
+}
+
+.sidebar-footer {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-top: 1px solid var(--border);
+}
+
+.sidebar-link {
+    padding: 0.4rem 0.6rem;
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.9rem;
+    text-decoration: none;
+}
+
+.sidebar-link:hover {
+    background: var(--bg);
+}
+
+.sidebar-link.active {
+    color: var(--accent);
+}
+
+/* The Sign out button (LogoutButton.razor). Its .header-button style in app.css
+   leaves the text at full size, larger than everything else in the sidebar;
+   here it matches the "New note" and "New folder" buttons instead. */
+.sidebar-footer .header-button {
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
+}
+
+.theme-button {
+    margin-left: auto;
+    background: none;
+    border: none;
+    padding: 0.3rem;
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+/* ===== Tree ===== */
+
+.tree-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* One folder or note. Rows are indented by their --depth (set inline by the
+   component) rather than by nesting, so the hover and highlight colours run
+   the full width of the sidebar. position: relative anchors the ⋯ menu. */
+.tree-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 0.4rem;
+    padding-left: calc(var(--depth, 0) * 1rem);
+    border-radius: 6px;
+}
+
+.tree-row:hover {
+    background: var(--bg);
+}
+
+/* The open note. NavLink adds "active" to its link; :has() lets the whole row
+   pick that up. */
+.tree-row:has(> .active) {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* The folder's toggle button or the note's link: everything but the ⋯ button. */
+.tree-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.35rem 0.25rem;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: inherit;
+    font: inherit;
+    font-size: 0.92rem;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.tree-label:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.tree-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Turned a quarter-turn when the folder is open. Note rows have an empty one
+   so their names line up with folder names. */
+.tree-chevron {
+    flex-shrink: 0;
+    display: inline-flex;
+    justify-content: center;
+    width: 1rem;
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1;
+    transition: transform 0.12s ease;
+}
+
+.tree-chevron.open {
+    transform: rotate(90deg);
+}
+
+/* Hidden with opacity rather than display: none, so it can still be reached
+   with Tab; it appears on hover, on keyboard focus, and while its menu is open. */
+.tree-more {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    padding: 0.15rem 0.45rem;
+    color: var(--muted);
+    font-size: 1rem;
+    line-height: 1;
+    opacity: 0;
+}
+
+.tree-more:hover {
+    background: var(--surface);
+    color: var(--text);
+}
+
+.tree-row:hover .tree-more,
+.tree-row:focus-within .tree-more,
+.tree-row.menu-open .tree-more {
+    opacity: 1;
+}
+
+.rename-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0.15rem 0.25rem 0.15rem 0;
+    padding: 0.2rem 0.35rem;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    outline: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.92rem;
+}
+
+/* ===== Drag and drop ===== */
+
+/* The row being dragged, faded so it looks lifted out of the tree. */
+.tree-row.dragging {
+    opacity: 0.4;
+}
+
+/* Laid over a folder row while something that could go into it is being
+   dragged (TreeFolder.razor). Invisible; it is only there to catch the pointer. */
+.tree-drop-cover {
+    position: absolute;
+    inset: 0;
+}
+
+/* The folder that would take the drop. The outline sets it apart from the
+   tint of the open note. */
+.tree-row.drop-target {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* Only there during a drag out of a folder (Sidebar.razor). flex-grow stretches
+   it over the empty part of the tree, so all of that space takes the drop.
+   When the tree is long enough to scroll there is no empty part; sticky then
+   keeps it in view at the bottom, over the rows (hence the background). */
+.tree-top-drop {
+    flex: 1 0 auto;
+    position: sticky;
+    bottom: 0;
+    padding: 0.4rem 0.4rem 0;
+    background: var(--surface);
+}
+
+/* The visible strip. pointer-events: none lets the pointer go straight through
+   it to the area around it, so the area alone hears dragenter and dragleave
+   (for the same reason as .tree-drop-cover has no children). */
+.tree-top-drop-label {
+    display: block;
+    padding: 0.55rem;
+    border: 1px dashed var(--muted);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: center;
+    pointer-events: none;
+}
+
+.tree-top-drop.drop-target .tree-top-drop-label {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border: 2px solid var(--accent);
+    color: var(--text);
+    /* One pixel less padding for the one pixel more border, so it doesn't jump. */
+    padding: calc(0.55rem - 1px);
+}
+
+/* ===== Row menu =====
+   The backdrop is invisible and covers the window; the menu sits just above
+   it, so any click that isn't on the menu lands on the backdrop. */
+
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+}
+
+.tree-menu {
+    position: absolute;
+    top: 100%;
+    right: 0.25rem;
+    z-index: 11;
+    display: flex;
+    flex-direction: column;
+    min-width: 10rem;
+    padding: 0.25rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+/* The menu takes the focus when it opens (see TreeFolder.razor) only so that it
+   scrolls into view and hears Escape. No outline: it isn't a control itself. */
+.tree-menu:focus {
+    outline: none;
+}
+
+.tree-menu button {
+    padding: 0.45rem 0.7rem;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    text-align: left;
+}
+
+.tree-menu button:hover {
+    background: var(--surface);
+}
+
+.tree-menu .danger {
+    color: var(--danger);
+}
+
+/* ===== Move dialog ===== */
+
+/* Fades the page towards the background colour, in either theme. */
+.dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.dialog {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(24rem, 100%);
+    max-height: min(32rem, calc(100dvh - 2rem));
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.dialog:focus {
+    outline: none;
+}
+
+.dialog-title {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.move-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.move-option {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.5rem;
+    padding-left: calc(0.5rem + var(--depth, 0) * 1rem);
+    background: none;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.92rem;
+    text-align: left;
+}
+
+.move-option:hover:not(:disabled) {
+    background: var(--bg);
+}
+
+.move-option:disabled {
+    color: var(--muted);
+    cursor: default;
+}
+
+.move-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.move-current {
+    margin-left: auto;
+    font-size: 0.8rem;
+}
+
+.dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.75rem;
+}
+
+/* ===== Home page ===== */
+
+.home-empty {
+    box-sizing: border-box;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 2rem 1rem;
+    color: var(--muted);
+    text-align: center;
+}
+
+.home-empty p {
+    margin: 0;
+}
+
+/* ===== Trash page ===== */
+
+.trash-note {
+    margin: 1rem 1rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.trash-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 0.5rem 1rem;
+}
+
+.trash-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.trash-icon {
+    font-size: 1.2rem;
+}
+
+.trash-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.trash-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trash-date {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* ===== Narrow screens (phones) =====
+   One pane at a time, and bigger touch targets. */
+
+@media (width < 768px) {
+    .sidebar {
+        width: 100%;
+        border-right: none;
+    }
+
+    .vault-shell.pane-open .sidebar {
+        display: none;
+    }
+
+    .vault-shell:not(.pane-open) .vault-main {
+        display: none;
+    }
+
+    .pane-back {
+        display: inline-block;
+    }
+
+    .tree-label {
+        padding-block: 0.6rem;
+        font-size: 1rem;
+    }
+
+    /* No hover on a touch screen, so always show it. */
+    .tree-more {
+        padding: 0.5rem 0.6rem;
+        opacity: 1;
+    }
+
+    /* Below 16px, iPhones zoom the page in when a text box gets focus. */
+    .rename-input {
+        font-size: 1rem;
+    }
+}
