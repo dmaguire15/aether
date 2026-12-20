@@ -29,6 +29,10 @@ builder.Services.AddScoped<LinkService>();
 builder.Services.AddScoped<VaultState>();
 builder.Services.AddScoped<FileService>();
 
+// One for the whole server: carries "this user's vault changed" between tabs
+// and from the API to open tabs (Services/VaultEvents.cs).
+builder.Services.AddSingleton<VaultEvents>();
+
 // Uploaded files: their details go in the database, their bytes in file
 // storage, which Storage:Provider picks (a local folder or Azure Blob Storage).
 // A provider setting that can't work stops the app here, with a message.
