@@ -6,7 +6,8 @@
    being dragged and where it would be dropped. The row
    components (TreeFolder, TreeNote) only draw themselves from it and call the
    public methods below when the user does something. *@
-@implements IDisposable
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 @inject VaultState Vault
 @inject FolderService Folders
 @inject NoteService Notes
@@ -169,7 +170,59 @@
     // Blazor dispatcher; InvokeAsync gets it there.
     private void OnVaultChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Vault.OnChange -= OnVaultChanged;
+    public async ValueTask DisposeAsync()
+    {
+        Vault.OnChange -= OnVaultChanged;
+
+        if (menuModuleTask is not null)
+        {
+            try
+            {
+                await (await menuModuleTask).DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The tab is gone, and the module with it.
+            }
+            catch (JSException)
+            {
+                // The file never loaded, so there is nothing to dispose.
+            }
+        }
+    }
+
+    // ----- Showing a row's menu -----
+
+    // Sidebar.razor.js, loaded the first time a menu opens. A Task, so that two
+    // callers at once wait for the same single load.
+    private Task<IJSObjectReference>? menuModuleTask;
+
+    // Called by a row just after its menu has been drawn: puts the menu above
+    // the row if there is no room below it (see Sidebar.razor.js), then gives
+    // it the keyboard focus so that Escape closes it.
+    public async Task ShowMenuAsync(ElementReference menu)
+    {
+        try
+        {
+            menuModuleTask ??= JS.InvokeAsync<IJSObjectReference>(
+                "import", "./Components/Vault/Sidebar.razor.js").AsTask();
+            var module = await menuModuleTask;
+            await module.InvokeVoidAsync("placeMenu", menu);
+
+            // preventScroll: a plain focus makes the browser scroll the tree to
+            // bring the menu into view, which moves the rows under the mouse
+            // (a quick double click on ⋯ then lands on a menu item).
+            await menu.FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab was closed.
+        }
+        catch (JSException)
+        {
+            // The menu closed again before the browser got the request.
+        }
+    }
 
     // ----- Read by the rows as they draw themselves -----
 
@@ -311,10 +364,14 @@
 
     public async Task RenameAsync(TreeItem item, string newName)
     {
-        renaming = null;
         await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
             ? Folders.RenameAsync(userId, item.Id, newName)
             : Notes.RenameAsync(userId, item.Id, newName));
+
+        // Only now, with the vault reloaded, does the rename box go. Closing it
+        // first would show the old name for a moment, until the reload arrived.
+        // (RenameBox won't commit twice meanwhile; see its "finished" flag.)
+        renaming = null;
         StateHasChanged();
     }
 

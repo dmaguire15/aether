@@ -71,24 +71,14 @@
     private ElementReference menu;
     private bool menuWasOpen;
 
-    // Same as TreeFolder: focus the menu when it opens, so the tree scrolls it
-    // into view and Escape works straight away.
+    // Same as TreeFolder: place and focus the menu when it opens.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var justOpened = MenuOpen && !menuWasOpen;
         menuWasOpen = MenuOpen;
 
         if (justOpened)
-        {
-            try
-            {
-                await menu.FocusAsync();
-            }
-            catch (JSException)
-            {
-                // The menu closed again before the browser got the request.
-            }
-        }
+            await Sidebar.ShowMenuAsync(menu);
     }
 
     private void CloseMenuOnEscape(KeyboardEventArgs e)

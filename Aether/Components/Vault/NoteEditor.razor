@@ -140,6 +140,11 @@ else
     // "already started" flag.
     private Task? editorStart;
 
+    // Set when DisposeAsync begins. The user may leave the note while the editor
+    // is still starting (each step below is a round trip to the browser); the
+    // page's elements are gone by then, so start-up stops instead of going on.
+    private bool disposing;
+
     private string ModeClass => Vault.EditorMode switch
     {
         EditorMode.Edit => "mode-edit",
@@ -193,11 +198,15 @@ else
         {
             // Load our JavaScript file as a module and keep a handle to it.
             module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Vault/NoteEditor.razor.js");
+            if (disposing)
+                return;
 
             // Links to headings ("#tasks") in the preview; see the JavaScript for why.
             // The preview element stays for the editor's whole life (the view buttons
             // only hide it), so this is needed once.
             await module.InvokeVoidAsync("handlePreviewLinks", previewElement);
+            if (disposing)
+                return;
 
             // A handle the JavaScript can use to call this component's [JSInvokable] methods.
             dotNetRef = DotNetObjectReference.Create(this);
@@ -502,6 +511,7 @@ else
     public async ValueTask DisposeAsync()
     {
         Vault.OnChange -= OnVaultChanged;
+        disposing = true;
 
         // If CodeMirror is still starting, let it finish, so it can be shut down below.
         if (editorStart is not null)

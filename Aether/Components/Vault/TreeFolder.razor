@@ -139,22 +139,11 @@
         var justOpened = MenuOpen && !menuWasOpen;
         menuWasOpen = MenuOpen;
 
-        // Give the new menu the keyboard focus. The browser then scrolls the tree
-        // so the whole menu can be seen: on a row at the bottom of a long tree the
-        // menu would otherwise hang below the visible part, out of reach (the
-        // invisible backdrop stops the mouse wheel from scrolling to it). It also
-        // makes Escape close the menu straight after clicking ⋯.
+        // Place the new menu (above the row if it wouldn't fit below, without
+        // ever scrolling the tree) and give it the keyboard focus, so that Escape
+        // closes it straight after clicking ⋯. See Sidebar.ShowMenuAsync.
         if (justOpened)
-        {
-            try
-            {
-                await menu.FocusAsync();
-            }
-            catch (JSException)
-            {
-                // The menu closed again before the browser got the request.
-            }
-        }
+            await Sidebar.ShowMenuAsync(menu);
     }
 
     private void CloseMenuOnEscape(KeyboardEventArgs e)

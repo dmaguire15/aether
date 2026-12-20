@@ -119,6 +119,13 @@
     letter-spacing: 0.1rem;
 }
 
+/* No flash of Chromium's square blue highlight when a button or link is tapped
+   on a phone. (The buttons already show their own hover and focus styles.) */
+.sidebar button,
+.sidebar a {
+    -webkit-tap-highlight-color: transparent;
+}
+
 .sidebar-button {
     background: none;
     border: 1px solid var(--border);
@@ -409,12 +416,44 @@
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 8px;
+    /* Hidden (but still measurable) until Sidebar.razor.js has decided whether
+       it goes below or above its row, so it never appears in the wrong place
+       first. The script adds "placed" (and "up"). */
+    visibility: hidden;
 }
 
-/* The menu takes the focus when it opens (see TreeFolder.razor) only so that it
-   scrolls into view and hears Escape. No outline: it isn't a control itself. */
+.tree-menu.placed {
+    visibility: visible;
+}
+
+/* Not enough room below the row: open above it instead. */
+.tree-menu.up {
+    top: auto;
+    bottom: 100%;
+}
+
+/* The menu takes the focus when it opens (see Sidebar.ShowMenuAsync) so that it
+   hears Escape. No outline: it isn't a control itself. */
 .tree-menu:focus {
     outline: none;
+}
+
+/* For the first quarter second the items ignore clicks, so the second click of
+   a fast double click on ⋯ can't press an item the menu has opened under it.
+   The animation holds pointer-events: none until it ends, then drops back to the
+   normal value (auto). */
+.tree-menu button {
+    animation: menu-item-arm 250ms step-end;
+}
+
+@keyframes menu-item-arm {
+    from {
+        pointer-events: none;
+    }
+
+    to {
+        pointer-events: auto;
+    }
 }
 
 .tree-menu button {

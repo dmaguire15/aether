@@ -80,6 +80,12 @@ const theme = EditorView.theme({
 // scroll the preview to the heading ourselves, or do nothing for a bare "#".
 // Other links are left alone.
 export function handlePreviewLinks(preview) {
+    // The note was closed while the editor was still starting, so the page
+    // element is already gone. Nothing to do, and not worth an error.
+    if (!preview) {
+        return;
+    }
+
     preview.addEventListener("click", (event) => {
         const link = event.target.closest("a");
         const href = link?.getAttribute("href");
@@ -103,6 +109,11 @@ export function handlePreviewLinks(preview) {
 // Builds the editor inside element, showing text. dotNetRef is the NoteEditor
 // component, for calling back into C#.
 export function create(element, dotNetRef, text) {
+    // Same as handlePreviewLinks: the note was closed while starting.
+    if (!element) {
+        return null;
+    }
+
     // Why wait for a pause: sending the whole note on every keystroke would mean
     // a database write per key. Instead each keystroke restarts this timer, and
     // only when it runs out (typing has paused) is the text sent once.

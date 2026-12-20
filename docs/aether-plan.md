@@ -149,17 +149,17 @@ Rules added along the way: names must be valid Windows file names (so every note
 become a real file in phase 9), names are unique within a folder ignoring case, and a
 note is capped at 500,000 characters.
 
-Small things left over:
+Small things found in testing, all fixed the same day:
 
-- [ ] A row menu on the last rows of a long tree scrolls into view under the pointer, so a
-      fast double-click on "⋯" can hit "Move to trash". Open the menu upward instead
-- [ ] Links to other sites in the preview open in the same tab and leave the vault
-- [ ] After a rename the old name shows for a moment before the new one
-- [ ] No favicon
-- [ ] Leaving a note with an unresolved "changed elsewhere" prompt drops your version
-
-Inline live preview, where markdown renders in place as you type, is a later refinement.
-It is the hardest part of Obsidian's editor and the split view covers the need.
+- [x] Row menus near the bottom of a long tree now open upward, and ignore clicks for the
+      first quarter second, so a double-click on "⋯" can no longer hit "Move to trash"
+- [x] Links to other sites in the preview open in a new tab
+- [x] After a rename the row goes straight to the new name
+- [x] Favicon added
+- [x] Leaving a note with an unresolved "changed elsewhere" prompt keeps your text as a
+      separate note, "Title (my version)"
+- [x] Drag and drop in the sidebar: folders and notes into, out of and between folders
+      (mouse only; touch screens use "Move to…"). Not yet tried in Firefox
 
 ### Phase 2 — Put it online
 
