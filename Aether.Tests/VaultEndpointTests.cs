@@ -99,7 +99,9 @@ public sealed class VaultEndpointTests(AetherApp app)
         var withHash = await GetAsync<List<NoteSummaryResponse>>(client, "/api/v1/tags/%23IDEA");
         var unused = await GetAsync<List<NoteSummaryResponse>>(client, "/api/v1/tags/nothing");
 
-        Assert.Equal([new TagResponse("idea", 1), new TagResponse("project", 1), new TagResponse("project/alpha", 1)], tags);
+        // A tag counts the notes carrying it or any tag nested under it, so "project"
+        // counts both notes.
+        Assert.Equal([new TagResponse("idea", 1), new TagResponse("project", 2), new TagResponse("project/alpha", 1)], tags);
         Assert.Equal([alpha.Id, general.Id], project!.Select(n => n.Id));
         Assert.Equal([alpha.Id], nested!.Select(n => n.Id));
         Assert.Equal([general.Id], withHash!.Select(n => n.Id));
