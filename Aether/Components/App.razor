@@ -3,11 +3,14 @@
 
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    @* interactive-widget=resizes-content: on Android, the on-screen keyboard
+       makes the page shorter instead of covering its lower part. (iPhones
+       ignore it; ui.js handles them.) *@
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <meta name="theme-color" content="#16161d" />
+    <meta name="theme-color" content="#0e0f14" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Aether" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
@@ -20,7 +23,25 @@
 
 <body>
     <Routes @rendermode="PageRenderMode" />
+
+    @* Shown by Blazor itself when the live connection to the server drops: it
+       finds this element by its id and puts a class on it for each stage
+       (retrying, failed, rejected, paused), and app.css shows the matching
+       message. Plain HTML, outside the interactive part of the page, because
+       that part can't update while the connection is down. The buttons are
+       wired up in ui.js. *@
+    <div id="components-reconnect-modal" class="reconnect" data-nosnippet>
+        <div class="reconnect-card" role="status">
+            <span class="reconnect-spinner" aria-hidden="true"></span>
+            <p class="reconnect-message reconnect-trying">Reconnecting…</p>
+            <p class="reconnect-message reconnect-failed">Couldn't reconnect. <button type="button" data-reconnect="retry">Try again</button></p>
+            <p class="reconnect-message reconnect-rejected">This page has been closed on the server. <button type="button" data-reconnect="reload">Reload</button></p>
+            <p class="reconnect-message reconnect-paused">Paused while you were away. <button type="button" data-reconnect="resume">Resume</button></p>
+        </div>
+    </div>
+
     <script src="_framework/blazor.web.js"></script>
+    <script src="@Assets["js/ui.js"]"></script>
 </body>
 
 </html>
