@@ -83,6 +83,11 @@ builder.Services.ConfigureApplicationCookie(options =>
 // Lets any component ask who is signed in (AuthorizeView, CurrentUser).
 builder.Services.AddCascadingAuthenticationState();
 
+// The public API for the phone and desktop apps (Api/ApiSetup.cs): sign-in by
+// bearer token next to the cookie, the policy that accepts either, a rate limit
+// on sign-in, JSON settings and the OpenAPI document.
+builder.Services.AddAetherApi(builder.Configuration);
+
 var app = builder.Build();
 
 // One-time catch-up: notes written before tags and links were indexed get their
@@ -104,6 +109,12 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// API errors always come back as { "error": "..." } (Api/ApiErrors.cs), then
+// the sign-in endpoints' rate limit. Both before authentication, so they also
+// cover its 401s and a flood of sign-in attempts costs as little as possible.
+app.UseApiErrors();
+app.UseRateLimiter();
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
@@ -121,8 +132,15 @@ app.MapPost("/Account/Logout", async (SignInManager<AppUser> signIn, [FromForm] 
     return Results.LocalRedirect("~/Account/Login");
 });
 
-// Upload, download and list files: /api/v1/files (Api/FileEndpoints.cs).
-app.MapFileEndpoints();
+// The public API, /api/v1: sign-in, folders, notes, files, search, trash
+// (Api/ApiEndpoints.cs). The website's own uploads use it too.
+app.MapApiEndpoints();
+
+// The API's OpenAPI description, at /openapi/v1.json, for generating the
+// Swift app's client code. Development only: there's no need to publish a map
+// of the API on the live site. A copy is kept in docs/api/openapi.json.
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi();
 
 app.Run();
 

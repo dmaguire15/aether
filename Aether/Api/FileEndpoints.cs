@@ -5,8 +5,10 @@ using Aether.Models;
 using Aether.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using Microsoft.OpenApi;
 
 namespace Aether.Api;
 
@@ -26,11 +28,13 @@ public sealed record UploadFailure(string Name, string Error);
 
 /// <summary>
 /// The HTTP endpoints for files, under /api/v1/files. Used by the web app's own
-/// pages (with the login cookie) and later by the iPhone app (with a token);
-/// they go through FileService, so the same rules apply to both.
+/// pages (with the login cookie) and by the apps (with a bearer token); they go
+/// through FileService, so the same rules apply to both.
 /// </summary>
 public static class FileEndpoints
 {
+    private static readonly ApiError NotFoundError = new("That file doesn't exist.");
+
     // The most files one upload request may carry.
     public const int MaxFilesPerRequest = 10;
 
@@ -52,9 +56,9 @@ public static class FileEndpoints
     private const string PdfPolicy =
         "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'self'";
 
-    public static IEndpointRouteBuilder MapFileEndpoints(this IEndpointRouteBuilder app)
+    public static RouteGroupBuilder MapFileEndpoints(this RouteGroupBuilder api)
     {
-        var settings = app.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value;
+        var settings = ((IEndpointRouteBuilder)api).ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value;
 
         // The biggest upload request we accept: the most files, each at the
         // limit, plus a megabyte for the form's own text. The server's defaults
@@ -64,26 +68,64 @@ public static class FileEndpoints
         // for this endpoint only.
         var requestLimit = settings.MaxFileBytes * MaxFilesPerRequest + 1024 * 1024;
 
-        // Every endpoint here needs a signed-in user. Without one the answer is
-        // 401 (Program.cs stops the login cookie redirecting /api/ calls to the
-        // sign-in page).
-        var files = app.MapGroup("/api/v1/files").RequireAuthorization();
+        // Signing in, the anti-forgery rule and the error answers come from the
+        // /api/v1 group these are mapped on (ApiEndpoints.cs).
+        var files = api.MapGroup("/files").WithTags("Files");
 
-        files.MapGet("", ListAsync);
-        files.MapGet("/usage", UsageAsync);
-        files.MapGet("/{id:guid}", DownloadAsync);
+        files.MapGet("", ListAsync)
+            .WithName("ListFiles")
+            .WithSummary("Every live file, by name.");
 
-        // Reading the form (IFormCollection) makes the framework check the
-        // anti-forgery token before the handler runs (UseAntiforgery in
-        // Program.cs), and refuse with 400 when it is missing or wrong. The
-        // browser sends the login cookie with any request to our site, even one
-        // started by another site's page; the token proves the request came
-        // from one of ours.
+        files.MapGet("/usage", UsageAsync)
+            .WithName("GetStorageUsage")
+            .WithSummary("How much is stored, the quota, and the largest file allowed (all in bytes).");
+
+        files.MapGet("/{id:guid}", DownloadAsync)
+            .WithName("DownloadFile")
+            .WithSummary("The file's bytes.")
+            .WithDescription(
+                "Served with the type decided at upload. Supports Range requests (206) and If-None-Match (304; the "
+                + "ETag never changes, because a file's bytes never do). ?download=1 asks for a download rather than "
+                + "showing it in a browser tab.")
+            .Produces(StatusCodes.Status200OK, typeof(Stream), "application/octet-stream")
+            .Produces(StatusCodes.Status206PartialContent, typeof(Stream), "application/octet-stream")
+            .Produces(StatusCodes.Status304NotModified)
+            .Produces<ApiError>(StatusCodes.Status404NotFound);
+
+        // The anti-forgery check for uploads is the API's own (ApiAntiforgery.cs),
+        // like every other change. The framework would otherwise check a form
+        // post by itself, before the endpoint filters, and refuse the phone
+        // app's uploads, which come with a bearer token and no anti-forgery
+        // token; DisableAntiforgery turns that automatic check off.
         files.MapPost("", UploadAsync)
+            .WithName("UploadFiles")
+            .WithSummary("Upload one or more files (multipart/form-data).")
+            .WithDescription(
+                $"Parts named \"file\" (up to {MaxFilesPerRequest}), and optionally a field \"folderId\" (missing or "
+                + "empty = the top level). Each file succeeds or fails on its own: 201 when at least one was stored, "
+                + "400 when none was; both list created and failed files. A name that is taken gets a number "
+                + "(\"photo 2.jpg\"). The type is decided from the name's extension, never from the request.")
+            .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(requestLimit))
-            .WithFormOptions(multipartBodyLengthLimit: requestLimit);
+            .WithFormOptions(multipartBodyLengthLimit: requestLimit)
+            .Produces<UploadResponse>(StatusCodes.Status201Created)
+            .Produces<UploadResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiError>(StatusCodes.Status413PayloadTooLarge)
+            .AddOpenApiOperationTransformer(DescribeUploadForm);
 
-        return app;
+        files.MapPatch("/{id:guid}", UpdateAsync)
+            .WithName("UpdateFile")
+            .WithSummary("Rename and/or move a file.")
+            .WithDescription(
+                "{ \"name\": \"Receipt.pdf\" } renames (any extension; how the file is served doesn't change); "
+                + "{ \"move\": { \"folderId\": 7 } } moves it into folder 7; { \"move\": {} } to the top level. "
+                + "Both at once is fine; on a 400 nothing changed.");
+
+        files.MapDelete("/{id:guid}", TrashAsync)
+            .WithName("TrashFile")
+            .WithSummary("Move a file to the trash. It keeps counting against the quota until it is purged.");
+
+        return api;
     }
 
     // GET /api/v1/files: every live file of the user, as FileSummary JSON, by name.
@@ -101,7 +143,8 @@ public static class FileEndpoints
     // in memory only up to 64 KB and spills the rest to a temporary file on
     // disk, so a big upload never sits in memory whole.
     private static async Task<IResult> UploadAsync(
-        IFormCollection form, ClaimsPrincipal user, FileService files, CancellationToken cancellationToken)
+        IFormCollection form, ClaimsPrincipal user, FileService files, VaultEvents events,
+        CancellationToken cancellationToken)
     {
         var userId = user.GetUserId();
         var parts = form.Files.GetFiles("file");
@@ -137,9 +180,84 @@ public static class FileEndpoints
             }
         }
 
-        return created.Count > 0
-            ? TypedResults.Json(new UploadResponse(created, failed), statusCode: StatusCodes.Status201Created)
-            : TypedResults.Json(new UploadResponse(created, failed, failed[0].Error), statusCode: StatusCodes.Status400BadRequest);
+        if (created.Count == 0)
+            return TypedResults.Json(new UploadResponse(created, failed, failed[0].Error), statusCode: StatusCodes.Status400BadRequest);
+
+        events.NotifyChanged(userId);
+        return TypedResults.Json(new UploadResponse(created, failed), statusCode: StatusCodes.Status201Created);
+    }
+
+    // PATCH /api/v1/files/{id} { name?, move? }
+    private static async Task<Results<Ok<FileSummary>, NotFound<ApiError>, BadRequest<ApiError>>> UpdateAsync(
+        Guid id, UpdateFileRequest request, ClaimsPrincipal user, FileService files, VaultEvents events)
+    {
+        var userId = user.GetUserId();
+        var file = await files.GetAsync(userId, id);
+        if (file is null)
+            return TypedResults.NotFound(NotFoundError);
+        if (request.Name is null && request.Move is null)
+            return TypedResults.BadRequest(new ApiError("Send a new name, a move, or both."));
+
+        var found = await RenameAndMove.ApplyAsync(
+            file.Name, request.Name, request.Move,
+            name => files.RenameAsync(userId, id, name),
+            folderId => files.MoveAsync(userId, id, folderId));
+        var updated = found ? await files.GetAsync(userId, id) : null;
+        if (updated is null)
+            return TypedResults.NotFound(NotFoundError);
+
+        events.NotifyChanged(userId);
+        return TypedResults.Ok(FileSummary.From(updated));
+    }
+
+    // DELETE /api/v1/files/{id}: to the trash. Restore it with POST /api/v1/trash/restore.
+    private static async Task<Results<NoContent, NotFound<ApiError>>> TrashAsync(
+        Guid id, ClaimsPrincipal user, FileService files, VaultEvents events)
+    {
+        var userId = user.GetUserId();
+        if (!await files.TrashAsync(userId, id))
+            return TypedResults.NotFound(NotFoundError);
+
+        events.NotifyChanged(userId);
+        return TypedResults.NoContent();
+    }
+
+    // The upload handler reads the form as a whole (IFormCollection), so the
+    // framework can't tell the OpenAPI document which fields it expects. This
+    // spells them out, so a generated client gets a proper upload method.
+    private static Task DescribeUploadForm(
+        OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        operation.RequestBody = new OpenApiRequestBody
+        {
+            Required = true,
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["multipart/form-data"] = new()
+                {
+                    Schema = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Object,
+                        Required = new HashSet<string> { "file" },
+                        Properties = new Dictionary<string, IOpenApiSchema>
+                        {
+                            ["file"] = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.Array,
+                                Items = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                Description = $"The files, each as a part named \"file\" (at most {MaxFilesPerRequest}).",
+                            },
+                            ["folderId"] = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Description = "The id of the folder to put them in. Missing or empty = the top level.",
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        return Task.CompletedTask;
     }
 
     // GET /api/v1/files/{id}: the file's bytes. 404 when the file isn't this
@@ -155,7 +273,7 @@ public static class FileEndpoints
     {
         var opened = await files.OpenAsync(user.GetUserId(), id, cancellationToken);
         if (opened is null)
-            return TypedResults.NotFound();
+            return TypedResults.NotFound(NotFoundError);
 
         var file = opened.File;
         var forceDownload = download is "1" or "true";
