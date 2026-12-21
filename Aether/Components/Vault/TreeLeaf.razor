@@ -13,7 +13,7 @@
          @ondragend="Sidebar.EndDrag">
         @if (Sidebar.IsRenaming(Item))
         {
-            <span class="tree-chevron @IconClass" aria-hidden="true">@Icon</span>
+            <span class="tree-chevron tree-icon" aria-hidden="true"><Icon Name="@IconName" /></span>
             <RenameBox CurrentName="@Name"
                        OnCommit="name => Sidebar.RenameAsync(Item, name)"
                        OnCancel="Sidebar.CancelRename" />
@@ -29,9 +29,9 @@
                carrying its address. This makes a drag that starts on the link
                drag the whole row instead, the same as on a folder. *@
             <NavLink class="tree-label" href="@Href" Match="NavLinkMatch.All" draggable="false">
-                @* A note has an empty chevron-sized gap, so its name lines up
-                   with the folder names beside it. A file has its icon there. *@
-                <span class="tree-chevron @IconClass" aria-hidden="true">@Icon</span>
+                @* Where a folder has its chevron, a note or file has its icon,
+                   so all the names line up. *@
+                <span class="tree-chevron tree-icon" aria-hidden="true"><Icon Name="@IconName" /></span>
                 <span class="tree-name">@Name</span>
             </NavLink>
         }
@@ -40,23 +40,23 @@
                 title="More actions"
                 aria-label="More actions for @Name"
                 aria-expanded="@(MenuOpen ? "true" : "false")"
-                @onclick="() => Sidebar.ToggleMenu(Item)">⋯</button>
+                @onclick="() => Sidebar.ToggleMenu(Item)"><Icon Name="more" /></button>
 
         @if (MenuOpen)
         {
             @* tabindex="-1" and @ref: see TreeFolder. *@
             <div class="tree-menu" tabindex="-1" @ref="menu" @onkeydown="CloseMenuOnEscape">
-                <button @onclick="() => Sidebar.StartRename(Item)">Rename</button>
-                <button @onclick="() => Sidebar.OpenMove(Item, Name, FolderId)">Move to…</button>
+                <button @onclick="() => Sidebar.StartRename(Item)"><Icon Name="rename" />Rename</button>
+                <button @onclick="() => Sidebar.OpenMove(Item, Name, FolderId)"><Icon Name="move" />Move to…</button>
                 @if (File is not null)
                 {
                     @* download: the browser saves the file rather than opening
                        it, and Blazor leaves the click to the browser instead of
                        treating it as a move to another page of the app. *@
                     <a href="@($"{MarkdownRenderer.FileUrl(File.Id)}?download=1")" download
-                       @onclick="Sidebar.CloseMenu">Download</a>
+                       @onclick="Sidebar.CloseMenu"><Icon Name="download" />Download</a>
                 }
-                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)">Move to trash</button>
+                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)"><Icon Name="trash" />Move to trash</button>
             </div>
         }
     </div>
@@ -81,8 +81,9 @@
     private string Name => File?.Name ?? Note!.Title;
     private int? FolderId => File is not null ? File.FolderId : Note!.FolderId;
     private string Href => File is not null ? FileDisplay.PageUrl(File.Id) : MarkdownRenderer.NoteUrl(Note!.Id);
-    private string Icon => File is not null ? FileDisplay.Icon(File.MimeType) : "";
-    private string IconClass => File is not null ? "tree-file-icon" : "";
+    // The icon in front of the name (Icon.razor): a page for a note, and for a
+    // file one that says what kind of file it is.
+    private string IconName => File is not null ? FileDisplay.Icon(File.MimeType) : "note";
 
     private bool MenuOpen => Sidebar.IsMenuOpen(Item);
     private bool Dragged => Sidebar.IsBeingDragged(Item);

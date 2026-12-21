@@ -10,6 +10,7 @@
 @inject NavigationManager Nav
 
 <div class="search-box" role="search">
+    <Icon Name="search" Class="search-icon" />
     @* @bind:event="oninput" copies the text into query on every keystroke
        (the default would wait until the box loses focus); @bind:after then
        starts the search. type="search" gives phones a keyboard with a
@@ -24,7 +25,7 @@
     @if (query.Length > 0)
     {
         <button type="button" class="search-clear" title="Clear search" aria-label="Clear search"
-                @onclick="ClearAsync">✕</button>
+                @onclick="ClearAsync"><Icon Name="close" Size="14" /></button>
     }
 </div>
 

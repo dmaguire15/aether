@@ -2,7 +2,7 @@ using Aether.Services;
 
 namespace Aether.Components.Vault;
 
-// How a file is shown: its icon (in the tree, on its page and in the trash),
+// How a file is shown: its icon's name (in the tree, on its page and in the trash),
 // the words for its type, and which viewer its page uses. All decided from the
 // MIME type, which the server chose from the name at upload (FileTypes) and
 // which a rename doesn't change.
@@ -14,16 +14,17 @@ public static class FileDisplay
     // MarkdownRenderer.FileUrl, the address of its bytes.
     public static string PageUrl(Guid fileId) => $"/file/{fileId:D}";
 
+    // The name of the file's icon, for <Icon Name="..." /> (Icon.razor).
     public static string Icon(string mimeType) => ViewerFor(mimeType) switch
     {
-        Viewer.Image => "🖼️",
-        Viewer.Pdf => "📕",
-        Viewer.Audio => "🎵",
-        Viewer.Video => "🎬",
+        Viewer.Image => "image",
+        Viewer.Pdf => "pdf",
+        Viewer.Audio => "audio",
+        Viewer.Video => "video",
         // An SVG or a HEIC photo is still a picture, even though it can't be
         // shown in the page.
-        _ when mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "🖼️",
-        _ => "📎",
+        _ when mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "image",
+        _ => "file",
     };
 
     // What the file page shows the file with. Only types the download

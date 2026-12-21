@@ -22,6 +22,7 @@
                     style="--depth: 0"
                     disabled="@(CurrentFolderId is null)"
                     @onclick="() => OnChoose.InvokeAsync(null)">
+                <Icon Name="top-level" />
                 <span class="move-name">Top level</span>
                 @if (CurrentFolderId is null)
                 {
@@ -36,7 +37,7 @@
                         style="--depth: @depth"
                         disabled="@(folder.Id == CurrentFolderId)"
                         @onclick="() => OnChoose.InvokeAsync(folder.Id)">
-                    <span aria-hidden="true">📁</span>
+                    <Icon Name="folder" />
                     <span class="move-name">@folder.Name</span>
                     @if (folder.Id == CurrentFolderId)
                     {

@@ -15,7 +15,7 @@
         <button type="button" class="sidebar-section-toggle"
                 aria-expanded="@(Open ? "true" : "false")"
                 @onclick="Toggle">
-            <span class="tree-chevron @(Open ? "open" : "")" aria-hidden="true">›</span>
+            <span class="tree-chevron @(Open ? "open" : "")" aria-hidden="true"><Icon Name="chevron-right" Size="14" /></span>
             <span>Tags</span>
             <span class="sidebar-section-count">@rows.Count</span>
         </button>
@@ -32,6 +32,7 @@
                         <NavLink class="tag-link" href="@MarkdownRenderer.TagUrl(row.Tag)"
                                  Match="NavLinkMatch.All" draggable="false"
                                  style="@($"--depth: {row.Depth}")" title="@("#" + row.Tag)">
+                            <Icon Name="tag" Size="14" />
                             <span class="tag-name">@row.Label</span>
                             <span class="tag-count">@row.Count</span>
                         </NavLink>

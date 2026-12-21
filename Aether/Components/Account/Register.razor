@@ -8,16 +8,24 @@
 
 <PageTitle>Create account — Aether</PageTitle>
 
+@* The brand on the desk, and a card holding the form. *@
 <main class="account-page">
-    <h1 class="brand">Aether</h1>
+    <p class="brand"><img class="brand-mark" src="favicon.svg" alt="" width="36" height="36" />Aether</p>
 
     @if (!RegistrationOpen)
     {
-        <p class="empty-state">Sign-up is closed.</p>
+        <div class="account-card">
+            <h1 class="account-title">Create account</h1>
+            <p class="account-lead">Sign-up is closed.</p>
+        </div>
         <p class="account-switch"><a href="/Account/Login">Sign in</a></p>
     }
     else
     {
+        <div class="account-card">
+        <h1 class="account-title">Create account</h1>
+        <p class="account-lead">A private vault for your notes and files.</p>
+
         <EditForm Model="Input" method="post" OnValidSubmit="CreateAccount" FormName="register" class="account-form">
             <DataAnnotationsValidator />
 
@@ -46,6 +54,7 @@
 
             <button type="submit" class="primary-button">Create account</button>
         </EditForm>
+        </div>
 
         <p class="account-switch">Already have one? <a href="/Account/Login">Sign in</a></p>
     }

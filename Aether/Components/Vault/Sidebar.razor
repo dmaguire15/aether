@@ -24,9 +24,11 @@
     <header class="sidebar-header">
         @* Not an <h1>: Routes.razor moves the focus to the page's first <h1>
            after every navigation, and that should be the page's title, not this. *@
-        <span class="sidebar-brand">Aether</span>
-        <button class="sidebar-button" @onclick="() => CreateNoteAsync(null)">New note</button>
-        <button class="sidebar-button" @onclick="() => CreateFolderAsync(null)">New folder</button>
+        <span class="sidebar-brand"><img class="brand-mark" src="favicon.svg" alt="" width="22" height="22" />Aether</span>
+        @* Icon-only buttons: the words are there for screen readers
+           (visually-hidden) and as a tooltip (title). *@
+        <button class="icon-button" title="New note" @onclick="() => CreateNoteAsync(null)"><Icon Name="new-note" /><span class="visually-hidden">New note</span></button>
+        <button class="icon-button" title="New folder" @onclick="() => CreateFolderAsync(null)"><Icon Name="new-folder" /><span class="visually-hidden">New folder</span></button>
     </header>
 
     @* The search box, and the results while it has text. The lambda is an
@@ -41,8 +43,8 @@
         {
             <div class="tree-error" role="alert">
                 <span>@error</span>
-                <button class="tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
-                        @onclick="DismissError">✕</button>
+                <button class="icon-button tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
+                        @onclick="DismissError"><Icon Name="close" Size="14" /></button>
             </div>
         }
 
@@ -105,7 +107,7 @@
 
         <div class="storage-row">
             @* data-upload-folder="": the top level. See Uploader. *@
-            <button type="button" class="sidebar-button" data-upload-folder="">Upload files</button>
+            <button type="button" class="button sidebar-upload" data-upload-folder=""><Icon Name="upload" />Upload files</button>
             @if (Vault.Usage is { } usage)
             {
                 <span class="storage-text" title="Files in the trash count too.">@UsageText(usage)</span>
@@ -121,11 +123,12 @@
     </section>
 
     <footer class="sidebar-footer">
-        <NavLink class="sidebar-link" href="/trash">Trash</NavLink>
-        <NavLink class="sidebar-link" href="/graph">Graph</NavLink>
-        <button class="theme-button" title="Toggle dark mode" aria-label="Toggle dark mode"
+        <NavLink class="sidebar-link" href="/trash"><Icon Name="trash" /><span>Trash</span></NavLink>
+        <NavLink class="sidebar-link" href="/graph"><Icon Name="graph" /><span>Graph</span></NavLink>
+        @* The icon shows where a click takes you: the sun in the dark. *@
+        <button class="icon-button theme-button" title="@(Theme.IsDark ? "Light mode" : "Dark mode")" aria-label="Toggle dark mode"
                 @onclick="Theme.Toggle">
-            @(Theme.IsDark ? "☀️" : "🌙")
+            <Icon Name="@(Theme.IsDark ? "sun" : "moon")" />
         </button>
         <LogoutButton />
     </footer>

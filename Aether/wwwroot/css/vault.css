@@ -1,85 +1,114 @@
-/* ===== Main screen: sidebar + main pane =====
+/* ===== Main screen: sidebar + main area =====
    VaultLayout renders:
 
-     .vault-shell          the whole window, a row of two
-       aside.sidebar       the folder tree (Sidebar.razor)
-       main.vault-main     the current page (@Body)
+     .vault-shell          the whole window: the desk
+       aside.sidebar       the folder tree (Sidebar.razor), a card
+       main.vault-main     the current page (@Body), a card
 
-   Wide screens (768px and up) show both side by side. Narrow screens show one
-   at a time: the sidebar on the home page, the main pane everywhere else.
-   VaultLayout adds .pane-open to the shell whenever it is away from home.
+   The cards float on the desk with a small gap all round (--gap-shell), told
+   apart by their tone, a faint edge and a soft shadow rather than by lines.
+   The note page is the exception: its main area is bare desk, and the note's
+   sheet is the card (see editor.css).
 
-   Colours come only from the variables in app.css, so dark mode just works. */
+   Wide screens (768px and up) show sidebar and page side by side. Narrow
+   screens show one at a time: the sidebar on the home page, the page
+   everywhere else. VaultLayout adds .pane-open to the shell when it is away
+   from home. All values are the tokens in app.css. */
 
 /* Exactly one screen tall. The page itself never scrolls; only the tree and
-   each page's .pane-scroll area do. 100dvh is the height actually visible on
-   a phone, where 100vh would include the space under the browser's toolbars. */
+   each page's scroll area do. 100dvh is the height actually visible on a
+   phone (100vh would include the space under the browser's toolbars);
+   --app-height, set by ui.js on touch screens, is that height minus the
+   on-screen keyboard while it is open, so the text being typed stays above it. */
 .vault-shell {
     display: flex;
-    height: 100dvh;
+    gap: var(--gap-shell);
+    height: var(--app-height, 100dvh);
+    padding: var(--gap-shell);
     overflow: hidden;
 }
 
-/* app.css gives .app-root a minimum height of 100vh, which on a phone is
-   taller than the screen and would let the page scroll a little. On this
-   screen, match the shell instead. */
+html:has(.vault-shell) {
+    overflow: hidden;
+}
+
 .app-root:has(> .vault-shell) {
-    min-height: 100dvh;
+    min-height: 0;
 }
 
+/* While the vault loads: the two cards, empty, and a word that only appears
+   if the wait is long enough to notice (the animation's 300 ms delay). */
 .vault-loading {
-    margin: 0;
-    padding: 1.5rem;
+    margin: auto;
     color: var(--muted);
+    font-size: 13px;
+    animation: fade-in var(--dur-fade) var(--ease-out) 300ms both;
 }
 
-/* ===== Shared by the pages in the main pane =====
-   The note editor relies on these four names. */
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+}
 
-/* The main pane. Each page inside it handles its own scrolling. */
+/* ===== The main area =====
+   A card filling the space beside the sidebar. Each page inside handles its
+   own scrolling. */
 .vault-main {
+    /* The side padding of a page's header and content: at least 16 px, and on
+       a wide card enough to keep the content in a centred 760 px column.
+       (Percentages in padding are of the card's width.) */
+    --page-pad: max(clamp(16px, 4%, 32px), (100% - 760px) / 2);
+
     flex: 1;
-    display: flex;
-    flex-direction: column;
     min-width: 0;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card), inset 0 1px 0 var(--highlight);
 }
 
-/* The bar across the top of a page. The same min-height as .sidebar-header,
-   so the line under the sidebar's header and the line under the page's header
-   meet in one straight line. */
+/* The note page: no card, just desk; the sheet is the card. The negative
+   bottom margin lets it reach the window's bottom edge, so the sheet runs
+   off the bottom of the window instead of stopping short of it. */
+.vault-main.is-desk {
+    overflow: visible;
+    margin-bottom: calc(-1 * var(--gap-shell));
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* The top of a page: its title, and on a phone a way back. */
 .pane-header {
     flex-shrink: 0;
-    box-sizing: border-box;
-    min-height: 3.5rem;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    gap: var(--space-2);
+    min-height: 64px;
+    padding: var(--space-4) var(--page-pad) var(--space-2);
 }
 
 .pane-title {
+    min-width: 0;
     margin: 0;
-    font-size: 1.05rem;
-    font-weight: 600;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Back to the sidebar. Only needed (and only shown) on narrow screens. */
 .pane-back {
     display: none;
-    padding: 0.2rem 0.45rem;
-    border-radius: 6px;
-    color: var(--text);
-    font-size: 1.2rem;
-    line-height: 1;
-    text-decoration: none;
-}
-
-.pane-back:hover {
-    background: var(--bg);
+    flex-shrink: 0;
 }
 
 /* The part of a page that scrolls. */
@@ -87,6 +116,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    padding: 0 var(--page-pad);
 }
 
 /* ===== Sidebar ===== */
@@ -94,49 +124,39 @@
 .sidebar {
     display: flex;
     flex-direction: column;
-    width: 280px;
+    width: 272px;
     flex-shrink: 0;
     min-height: 0;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card), inset 0 1px 0 var(--highlight);
 }
 
-/* min-height: matches .pane-header, see there. */
 .sidebar-header {
     flex-shrink: 0;
-    box-sizing: border-box;
-    min-height: 3.5rem;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.6rem 0.75rem;
-    border-bottom: 1px solid var(--border);
+    gap: 2px;
+    min-height: 52px;
+    padding: var(--space-2) var(--space-2) var(--space-1) 14px;
 }
 
 .sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-right: auto;
-    font-weight: 600;
-    letter-spacing: 0.1rem;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
 }
 
-/* No flash of Chromium's square blue highlight when a button or link is tapped
-   on a phone. (The buttons already show their own hover and focus styles.) */
-.sidebar button,
-.sidebar a {
-    -webkit-tap-highlight-color: transparent;
-}
-
-.sidebar-button {
-    background: none;
-    border: 1px solid var(--border);
+.sidebar-brand .brand-mark {
+    width: 22px;
+    height: 22px;
     border-radius: 6px;
-    padding: 0.3rem 0.6rem;
-    font-size: 0.85rem;
-    transition: background 0.12s ease;
-}
-
-.sidebar-button:hover {
-    background: var(--bg);
+    box-shadow: none;
 }
 
 /* Only the tree scrolls; the header and footer stay where they are. A column
@@ -148,78 +168,173 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    padding: 0.4rem 0;
+    padding: 2px var(--space-2) var(--space-2);
 }
 
 .tree-empty {
     margin: 0;
-    padding: 0.5rem 1rem;
+    padding: var(--space-2) 10px;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 13px;
 }
 
+/* A refused rename or move, at the top of the tree. */
 .tree-error {
     display: flex;
     align-items: flex-start;
-    gap: 0.5rem;
-    margin: 0.25rem 0.75rem 0.5rem;
+    gap: var(--space-2);
+    margin: 2px 0 var(--space-2);
+    padding: 6px 6px 6px 10px;
+    border-radius: var(--radius-md);
+    background: var(--danger-tint);
     color: var(--danger);
-    font-size: 0.85rem;
+    font-size: 13px;
 }
 
 .tree-error > span {
     flex: 1;
+    padding-top: 3px;
 }
 
-.tree-error-dismiss {
-    background: none;
-    border: none;
-    padding: 0 0.2rem;
+/* The small x that closes a message here and in the upload panel. */
+.icon-button.tree-error-dismiss {
+    width: 24px;
+    min-height: 24px;
+    height: 24px;
+    border-radius: 6px;
     color: inherit;
-    line-height: 1.2;
 }
+
+.tree-error-dismiss .icon {
+    color: inherit;
+}
+
+/* ----- Footer: Trash, Graph, theme, sign out ----- */
 
 .sidebar-footer {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem 0.75rem;
-    border-top: 1px solid var(--border);
+    gap: 2px;
+    padding: var(--space-2);
 }
 
 .sidebar-link {
-    padding: 0.4rem 0.6rem;
-    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-h);
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
     color: var(--text);
-    font-size: 0.9rem;
+    font-size: 13px;
+    font-weight: 500;
     text-decoration: none;
-}
-
-.sidebar-link:hover {
-    background: var(--bg);
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
 .sidebar-link.active {
-    color: var(--accent);
+    background: var(--selected);
 }
 
-/* The Sign out button (LogoutButton.razor). Its .header-button style in app.css
-   leaves the text at full size, larger than everything else in the sidebar;
-   here it matches the "New note" and "New folder" buttons instead. */
-.sidebar-footer .header-button {
-    padding: 0.3rem 0.6rem;
-    border-radius: 6px;
-    font-size: 0.85rem;
+.sidebar-link.active .icon {
+    color: var(--text);
 }
 
 .theme-button {
     margin-left: auto;
-    background: none;
-    border: none;
-    padding: 0.3rem;
-    font-size: 1.1rem;
-    line-height: 1;
+}
+
+.logout-form {
+    margin: 0;
+}
+
+/* ===== Rows that react =====
+   Tree rows, search results, tags, menu items, list items: a light tint
+   under the pointer (in quickly, out slowly), a firmer one while pressed, an
+   accent tint when selected. Rows never grow or shrink, and their text never
+   changes weight. */
+
+@media (hover: hover) {
+    .tree-row:hover,
+    .search-result:hover,
+    .tag-link:hover,
+    .sidebar-link:hover,
+    .sidebar-section-toggle:hover,
+    .move-option:hover:not(:disabled),
+    .note-list-item:hover,
+    .trash-item:hover,
+    .tree-menu button:hover,
+    .tree-menu a:hover,
+    .menu-item:hover {
+        background-color: var(--hover);
+        transition-duration: var(--dur-hover-in);
+    }
+
+    .tree-row:hover .icon,
+    .search-result:hover .icon,
+    .tag-link:hover .icon,
+    .sidebar-link:hover .icon,
+    .move-option:hover:not(:disabled) .icon,
+    .note-list-item:hover .icon,
+    .tree-menu button:hover .icon,
+    .tree-menu a:hover .icon,
+    .menu-item:hover .icon {
+        color: var(--text);
+        transition-duration: var(--dur-hover-in);
+    }
+
+    .sidebar-section-toggle:hover {
+        color: var(--text);
+    }
+}
+
+.tree-row:has(> .tree-label:active),
+.search-result:active,
+.tag-link:active,
+.sidebar-link:active,
+.move-option:active:not(:disabled),
+.note-list-item:active,
+.tree-menu button:active,
+.tree-menu a:active,
+.menu-item:active {
+    background-color: var(--press);
+    transition-duration: var(--dur-press);
+}
+
+/* Selected: the open note or file, the open tag, the page you are on. */
+.tree-row:has(> .active),
+.search-result.active,
+.tag-link.active {
+    background-color: var(--selected);
+}
+
+@media (hover: hover) {
+    .tree-row:has(> .active):hover,
+    .search-result.active:hover,
+    .tag-link.active:hover {
+        background-color: var(--selected-hover);
+    }
+}
+
+.tree-row:has(> .active) .icon,
+.search-result.active .icon,
+.tag-link.active .icon {
+    color: var(--text);
+}
+
+/* Keyboard focus on a row: the ring drawn inside it, since rows sit close. */
+.tree-label:focus-visible,
+.search-result:focus-visible,
+.tag-link:focus-visible,
+.sidebar-section-toggle:focus-visible,
+.move-option:focus-visible,
+.note-list-item:focus-visible,
+.tree-menu button:focus-visible,
+.tree-menu a:focus-visible,
+.menu-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 /* ===== Tree ===== */
@@ -230,50 +345,55 @@
     padding: 0;
 }
 
-/* One folder or note. Rows are indented by their --depth (set inline by the
-   component) rather than by nesting, so the hover and highlight colours run
-   the full width of the sidebar. position: relative anchors the ⋯ menu. */
+/* A folder's contents fade in as it opens. @starting-style gives the values
+   an element starts from when it first appears; the transition then runs
+   from those to its normal ones. */
+.tree-list .tree-list {
+    transition: opacity var(--dur-fade) var(--ease-out);
+}
+
+@starting-style {
+    .tree-list .tree-list {
+        opacity: 0;
+    }
+}
+
+/* One folder, note or file. Rows are indented by their --depth (set inline
+   by the component) rather than by nesting, so the hover and highlight run
+   the full width of the sidebar. position: relative anchors the menu. */
 .tree-row {
     position: relative;
     display: flex;
     align-items: center;
-    margin: 0 0.4rem;
-    padding-left: calc(var(--depth, 0) * 1rem);
-    border-radius: 6px;
+    min-height: var(--row-h);
+    margin-bottom: 2px;
+    padding-left: calc(var(--depth, 0) * 14px);
+    border-radius: var(--radius-sm);
+    transition:
+        background-color var(--dur-hover-out) var(--ease-out),
+        box-shadow var(--dur-hover-out) var(--ease-out),
+        opacity var(--dur-fade) var(--ease-out);
 }
 
-.tree-row:hover {
-    background: var(--bg);
-}
-
-/* The open note. NavLink adds "active" to its link; :has() lets the whole row
-   pick that up. */
-.tree-row:has(> .active) {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-
-/* The folder's toggle button or the note's link: everything but the ⋯ button. */
+/* The folder's toggle button or the note's link: everything but the "…"
+   button. Stretches to the row's full height, so all of it is clickable. */
 .tree-label {
     flex: 1;
     min-width: 0;
+    align-self: stretch;
     display: flex;
     align-items: center;
-    gap: 0.15rem;
-    padding: 0.35rem 0.25rem;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-2);
     background: none;
     border: none;
-    border-radius: 6px;
-    color: inherit;
+    border-radius: var(--radius-sm);
+    color: var(--text);
     font: inherit;
-    font-size: 0.92rem;
+    font-size: var(--text-ui);
     text-align: left;
     text-decoration: none;
     cursor: pointer;
-}
-
-.tree-label:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
 }
 
 .tree-name {
@@ -282,47 +402,49 @@
     white-space: nowrap;
 }
 
-/* Turned a quarter-turn when the folder is open. Note rows have an empty one
-   so their names line up with folder names. */
+/* The folder's chevron, turned a quarter-turn when it is open, or the icon
+   of a note or file in the same place, so all the names line up. */
 .tree-chevron {
     flex-shrink: 0;
-    display: inline-flex;
+    display: flex;
+    align-items: center;
     justify-content: center;
-    width: 1rem;
-    color: var(--muted);
-    font-size: 1.05rem;
-    line-height: 1;
-    transition: transform 0.12s ease;
+    width: 16px;
+    height: 16px;
+    transition: transform var(--dur-pop-in) var(--ease-out);
 }
 
 .tree-chevron.open {
     transform: rotate(90deg);
 }
 
-/* A file's icon sits where a folder's chevron would, so its name lines up
-   with the names around it. Emoji are drawn larger than letters; this keeps
-   one inside the chevron's width. */
-.tree-chevron.tree-file-icon {
-    font-size: 0.8rem;
+/* While renaming, the chevron or icon sits in the row itself, in front of
+   the box; these margins put it where it is in the label. */
+.tree-row > .tree-chevron {
+    margin: 0 var(--space-2);
 }
 
-/* Hidden with opacity rather than display: none, so it can still be reached
-   with Tab; it appears on hover, on keyboard focus, and while its menu is open. */
+/* "…": always there (so it can be reached with Tab, and the row's layout
+   never shifts), but only visible on hover, on keyboard focus, and while its
+   menu is open. It fades rather than popping. */
 .tree-more {
     flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-right: var(--space-1);
+    padding: 0;
     background: none;
     border: none;
-    border-radius: 4px;
-    padding: 0.15rem 0.45rem;
+    border-radius: 6px;
     color: var(--muted);
-    font-size: 1rem;
-    line-height: 1;
     opacity: 0;
-}
-
-.tree-more:hover {
-    background: var(--surface);
-    color: var(--text);
+    transition:
+        opacity var(--dur-fade) var(--ease-out),
+        background-color var(--dur-hover-out) var(--ease-out),
+        transform var(--dur-press) var(--ease-out);
 }
 
 .tree-row:hover .tree-more,
@@ -331,18 +453,44 @@
     opacity: 1;
 }
 
+@media (hover: hover) {
+    .tree-more:hover {
+        background: var(--hover);
+        transition-duration: var(--dur-fade), var(--dur-hover-in), var(--dur-press);
+    }
+
+    .tree-more:hover .icon {
+        color: var(--text);
+    }
+}
+
+.tree-more:active {
+    background: var(--press);
+    transform: scale(var(--press-scale));
+}
+
+/* No hover on a touch screen, so always show it. */
+@media (hover: none) {
+    .tree-more {
+        opacity: 1;
+    }
+}
+
+/* The rename box (RenameBox.razor), in place of the name. */
 .rename-input {
     flex: 1;
     min-width: 0;
-    margin: 0.15rem 0.25rem 0.15rem 0;
-    padding: 0.2rem 0.35rem;
+    height: calc(var(--row-h) - 6px);
+    margin: 0 var(--space-1) 0 0;
+    padding: 0 6px;
     background: var(--bg);
     border: 1px solid var(--accent);
-    border-radius: 4px;
+    border-radius: 6px;
     outline: none;
+    box-shadow: 0 0 0 3px var(--selected);
     color: var(--text);
     font: inherit;
-    font-size: 0.92rem;
+    font-size: var(--text-ui);
 }
 
 /* ===== Drag and drop ===== */
@@ -357,14 +505,17 @@
 .tree-drop-cover {
     position: absolute;
     inset: 0;
+    border-radius: inherit;
 }
 
-/* The folder that would take the drop. The outline sets it apart from the
-   tint of the open note. */
-.tree-row.drop-target {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+/* The folder that would take the drop: the accent tint and a ring inside
+   the row (an inset shadow, which follows the rounded corners). Files dragged
+   in from the desktop mark their folder the same way (Uploader.razor.js adds
+   .file-drop as the pointer moves). */
+.tree-row.drop-target,
+li.file-drop > .tree-row {
+    background-color: var(--selected);
+    box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* Only there during a drag out of a folder (Sidebar.razor). flex-grow stretches
@@ -375,8 +526,8 @@
     flex: 1 0 auto;
     position: sticky;
     bottom: 0;
-    padding: 0.4rem 0.4rem 0;
-    background: var(--surface);
+    padding-top: 6px;
+    background: var(--bg);
 }
 
 /* The visible strip. pointer-events: none lets the pointer go straight through
@@ -384,64 +535,62 @@
    (for the same reason as .tree-drop-cover has no children). */
 .tree-top-drop-label {
     display: block;
-    padding: 0.55rem;
-    border: 1px dashed var(--muted);
-    border-radius: 6px;
+    padding: 10px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-md);
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 13px;
     text-align: center;
     pointer-events: none;
+    transition:
+        background-color var(--dur-hover-in) var(--ease-out),
+        border-color var(--dur-hover-in) var(--ease-out),
+        color var(--dur-hover-in) var(--ease-out);
 }
 
-/* Files dragged in from the desktop (Uploader.razor.js adds these classes as
-   the pointer moves). Over a folder, its row is marked like a folder taking a
-   moved item; anywhere else on the tree, a strip at the bottom says the files
-   will go to the top level, like .tree-top-drop. */
-li.file-drop > .tree-row {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+.tree-top-drop.drop-target .tree-top-drop-label {
+    background: var(--selected);
+    border: 1.5px solid var(--accent);
+    color: var(--text);
 }
 
+/* Files from the desktop over the tree but not over a folder: a strip at the
+   bottom says they will go to the top level, like .tree-top-drop. */
 .sidebar-tree.file-drop-top::after {
     content: "Drop to upload to the top level";
     position: sticky;
     bottom: 0;
-    margin: auto 0.4rem 0;
-    padding: calc(0.55rem - 1px);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    border: 2px solid var(--accent);
-    border-radius: 6px;
+    margin: auto 0 0;
+    padding: 10px;
+    background: color-mix(in srgb, var(--accent) 15%, var(--bg));
+    border: 1.5px solid var(--accent);
+    border-radius: var(--radius-md);
     color: var(--text);
-    font-size: 0.85rem;
+    font-size: 13px;
     text-align: center;
     pointer-events: none;
 }
 
-.tree-top-drop.drop-target .tree-top-drop-label {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    border: 2px solid var(--accent);
-    color: var(--text);
-    /* One pixel less padding for the one pixel more border, so it doesn't jump. */
-    padding: calc(0.55rem - 1px);
-}
-
-/* ===== Files strip: uploads and storage (Sidebar.razor, Uploader.razor) =====
-   Between the Tags section and the footer. */
+/* ===== Files strip: uploads and storage (Sidebar.razor, Uploader.razor) ===== */
 
 .sidebar-files {
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.55rem 0.75rem 0.6rem;
-    border-top: 1px solid var(--border);
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-1);
 }
 
 .storage-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
+}
+
+.button.sidebar-upload {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
 }
 
 .storage-text {
@@ -451,20 +600,22 @@ li.file-drop > .tree-row {
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
 }
 
 /* A thin bar under the numbers. The fill's width is set inline (a percentage). */
 .storage-bar {
-    height: 3px;
-    border-radius: 999px;
-    background: var(--border);
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--hover);
     overflow: hidden;
 }
 
 .storage-bar-fill {
     height: 100%;
-    min-width: 2px;
+    min-width: 4px;
+    border-radius: inherit;
     background: var(--accent);
 }
 
@@ -476,14 +627,17 @@ li.file-drop > .tree-row {
 .upload-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    font-size: 0.85rem;
+    gap: 6px;
+    padding: 10px 10px 10px var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: 13px;
 }
 
 .upload-line {
     display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
+    align-items: center;
+    gap: var(--space-2);
 }
 
 .upload-line > span:first-child {
@@ -503,25 +657,28 @@ li.file-drop > .tree-row {
     width: 100%;
     height: 4px;
     border: none;
-    border-radius: 999px;
-    background: var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--hover);
     overflow: hidden;
 }
 
 .upload-progress::-webkit-progress-bar {
-    background: var(--border);
+    background: var(--hover);
 }
 
 .upload-progress::-webkit-progress-value {
     background: var(--accent);
-    transition: width 0.2s ease;
+    border-radius: var(--radius-pill);
+    transition: width 200ms var(--ease-out);
 }
 
 .upload-progress::-moz-progress-bar {
     background: var(--accent);
+    border-radius: var(--radius-pill);
 }
 
 .upload-refused {
+    background: var(--danger-tint);
     color: var(--danger);
 }
 
@@ -537,7 +694,8 @@ li.file-drop > .tree-row {
 .upload-refusals li {
     display: flex;
     flex-direction: column;
-    padding: 0.2rem 0;
+    padding: var(--space-1) 0;
+    color: var(--text);
     overflow-wrap: anywhere;
 }
 
@@ -546,11 +704,14 @@ li.file-drop > .tree-row {
 }
 
 .upload-refused-name {
-    color: var(--text);
-    font-weight: 500;
+    font-weight: 600;
 }
 
-/* ===== Row menu =====
+/* ===== Menus =====
+   The "…" menu of a tree row (.tree-menu), the note's view menu and its
+   Linked from list (.menu, positioned in editor.css). The highest surface
+   there is, with the strongest shadow but a dialog's.
+
    The backdrop is invisible and covers the window; the menu sits just above
    it, so any click that isn't on the menu lands on the backdrop. */
 
@@ -560,42 +721,68 @@ li.file-drop > .tree-row {
     z-index: 10;
 }
 
-.tree-menu {
-    position: absolute;
-    top: 100%;
-    right: 0.25rem;
-    z-index: 11;
+.tree-menu,
+.menu {
     display: flex;
     flex-direction: column;
-    min-width: 10rem;
-    padding: 0.25rem;
-    background: var(--bg);
+    min-width: 11rem;
+    padding: var(--space-1);
+    background: var(--raised);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    /* Hidden (but still measurable) until Sidebar.razor.js has decided whether
-       it goes below or above its row, so it never appears in the wrong place
-       first. The script adds "placed" (and "up"). */
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop), inset 0 1px 0 var(--highlight);
+    color: var(--text);
+}
+
+/* Grows in from its corner as it opens: from slightly smaller and see-through
+   to its full size. It stays hidden (but measurable) until Sidebar.razor.js
+   has decided whether it goes below or above its row, and adds "placed"
+   (and "up"); the transition runs from then. */
+.tree-menu {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: var(--space-1);
+    z-index: 11;
     visibility: hidden;
+    opacity: 0;
+    transform: scale(var(--pop-scale));
+    transform-origin: top right;
+    transition:
+        opacity var(--dur-pop-in) var(--ease-out),
+        transform var(--dur-pop-in) var(--ease-out);
 }
 
 .tree-menu.placed {
     visibility: visible;
+    opacity: 1;
+    transform: none;
 }
 
 /* Not enough room below the row: open above it instead. */
 .tree-menu.up {
     top: auto;
-    bottom: 100%;
+    bottom: calc(100% + 2px);
+    transform-origin: bottom right;
 }
 
-/* The menu takes the focus when it opens (see Sidebar.ShowMenuAsync) so that it
-   hears Escape. No outline: it isn't a control itself. */
-.tree-menu:focus {
-    outline: none;
+/* The view menu and the Linked from list appear when Blazor adds them, and
+   @starting-style gives the values they start from. (When they close,
+   Blazor removes them at once, so they have no closing animation.) */
+.menu {
+    transition:
+        opacity var(--dur-pop-in) var(--ease-out),
+        transform var(--dur-pop-in) var(--ease-out);
+}
+
+@starting-style {
+    .menu {
+        opacity: 0;
+        transform: scale(var(--pop-scale));
+    }
 }
 
 /* For the first quarter second the items ignore clicks, so the second click of
-   a fast double click on ⋯ can't press an item the menu has opened under it.
+   a fast double click on "…" can't press an item the menu has opened under it.
    The animation holds pointer-events: none until it ends, then drops back to the
    normal value (auto). */
 .tree-menu button,
@@ -613,31 +800,64 @@ li.file-drop > .tree-row {
     }
 }
 
-/* The file menu's Download is a link (see TreeLeaf), drawn like the buttons. */
+/* One choice: an icon and a label. The file menu's Download is a link (see
+   TreeLeaf), drawn like the buttons. */
 .tree-menu button,
-.tree-menu a {
-    padding: 0.45rem 0.7rem;
+.tree-menu a,
+.menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: var(--row-h);
+    padding: 0 10px;
     background: none;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--text);
-    font-size: 0.9rem;
+    font-size: var(--text-ui);
     text-align: left;
     text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
-.tree-menu button:hover,
-.tree-menu a:hover {
-    background: var(--surface);
+.menu-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.tree-menu .danger {
+.tree-menu .danger,
+.tree-menu .danger .icon {
     color: var(--danger);
 }
 
-/* ===== Move dialog ===== */
+@media (hover: hover) {
+    .tree-menu .danger:hover {
+        background-color: var(--danger-tint);
+    }
 
-/* Fades the page towards the background colour, in either theme. */
+    .tree-menu .danger:hover .icon {
+        color: var(--danger);
+    }
+}
+
+/* A small heading inside a menu ("Linked from"). */
+.menu-heading {
+    margin: 0;
+    padding: 6px 10px var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+/* ===== Dialog (MoveDialog.razor) =====
+   The backdrop dims the page and fades in; the dialog grows from the centre. */
+
 .dialog-backdrop {
     position: fixed;
     inset: 0;
@@ -645,59 +865,72 @@ li.file-drop > .tree-row {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
-    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    padding: var(--space-4);
+    background: var(--backdrop);
+    transition: opacity var(--dur-dialog) var(--ease-out);
 }
 
 .dialog {
     display: flex;
     flex-direction: column;
-    box-sizing: border-box;
-    width: min(24rem, 100%);
-    max-height: min(32rem, calc(100dvh - 2rem));
-    padding: 1rem;
-    background: var(--surface);
+    width: min(26rem, 100%);
+    max-height: min(34rem, calc(100dvh - 2 * var(--space-4)));
+    padding: 20px;
+    background: var(--raised);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-dialog), inset 0 1px 0 var(--highlight);
+    transition:
+        opacity var(--dur-dialog) var(--ease-out),
+        transform var(--dur-dialog) var(--ease-out);
 }
 
-.dialog:focus {
-    outline: none;
+@starting-style {
+    .dialog-backdrop {
+        opacity: 0;
+    }
+
+    .dialog {
+        opacity: 0;
+        transform: scale(var(--pop-scale));
+    }
 }
 
 .dialog-title {
-    margin: 0 0 0.75rem;
-    font-size: 1rem;
-    font-weight: 600;
+    margin: 0 0 var(--space-3);
+    font-size: 16px;
+    font-weight: 650;
     overflow-wrap: anywhere;
 }
 
+/* The list of places, scrolling inside itself. */
 .move-list {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    padding: 0.25rem;
+    gap: 2px;
+    padding: var(--space-1);
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
 }
 
 .move-option {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.4rem 0.5rem;
-    padding-left: calc(0.5rem + var(--depth, 0) * 1rem);
+    gap: var(--space-2);
+    min-height: var(--row-h);
+    padding: 0 10px 0 calc(10px + var(--depth, 0) * 16px);
     background: none;
     border: none;
-    border-radius: 6px;
-    font-size: 0.92rem;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: var(--text-ui);
     text-align: left;
-}
-
-.move-option:hover:not(:disabled) {
-    background: var(--bg);
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
 .move-option:disabled {
@@ -706,84 +939,137 @@ li.file-drop > .tree-row {
 }
 
 .move-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+/* "current", as a small pill. */
 .move-current {
     margin-left: auto;
-    font-size: 0.8rem;
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--hover);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
 }
 
 .dialog-actions {
     display: flex;
     justify-content: flex-end;
-    margin-top: 0.75rem;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
 }
 
 /* ===== Home page ===== */
 
 .home-empty {
-    box-sizing: border-box;
     min-height: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1rem;
-    padding: 2rem 1rem;
+    gap: var(--space-3);
+    padding: var(--space-6) 0;
     color: var(--muted);
     text-align: center;
 }
 
 .home-empty p {
-    margin: 0;
+    margin: 0 0 var(--space-1);
+    font-size: 15px;
 }
 
-/* ===== Trash page ===== */
-
-.trash-note {
-    margin: 1rem 1rem 0.5rem;
-    color: var(--muted);
-    font-size: 0.9rem;
-}
-
-.trash-list {
-    list-style: none;
-    margin: 0;
-    padding: 0 0.5rem 1rem;
-}
-
-.trash-item {
+.home-mark {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 0.5rem;
-    border-bottom: 1px solid var(--border);
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: var(--space-1);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--border);
 }
 
+/* ===== Lists on a page: Trash, and the notes with a tag ===== */
+
+.trash-note,
+.page-note {
+    margin: var(--space-1) 0 var(--space-3);
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.trash-list,
+.note-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.trash-item,
+.note-list-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 56px;
+    padding: var(--space-2) var(--space-2) var(--space-2) 10px;
+    border-radius: var(--radius-md);
+    color: var(--text);
+    text-decoration: none;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+
+/* The kind of thing that was deleted, on a small tile. */
 .trash-icon {
-    font-size: 1.2rem;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
 }
 
-.trash-text {
+.trash-text,
+.note-list-text {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 2px;
 }
 
-.trash-name {
+.trash-name,
+.note-list-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: 500;
 }
 
-.trash-date {
+.trash-date,
+.note-list-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.tag-page-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* ===== Search (SidebarSearch.razor) =====
@@ -796,56 +1082,89 @@ li.file-drop > .tree-row {
     display: none;
 }
 
-/* position: relative anchors the ✕ button inside the box. */
+/* position: relative anchors the search icon and the x inside the box. */
 .search-box {
     flex-shrink: 0;
     position: relative;
-    padding: 0.5rem 0.75rem 0.25rem;
+    padding: var(--space-1) 10px var(--space-2);
+}
+
+.search-icon {
+    position: absolute;
+    left: 21px;
+    top: calc(50% - 2px);
+    transform: translateY(-50%);
+    pointer-events: none;
 }
 
 .search-input {
-    box-sizing: border-box;
     width: 100%;
-    padding: 0.35rem 1.9rem 0.35rem 0.6rem;
-    background: var(--bg);
+    height: max(34px, var(--control-h));
+    padding: 0 34px 0 34px;
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     font: inherit;
-    font-size: 0.9rem;
+    font-size: var(--text-ui);
+    transition:
+        border-color var(--dur-hover-out) var(--ease-out),
+        background-color var(--dur-hover-out) var(--ease-out);
 }
 
 .search-input::placeholder {
     color: var(--muted);
 }
 
-.search-input:focus {
-    outline: none;
-    border-color: var(--accent);
+@media (hover: hover) {
+    .search-input:hover {
+        border-color: var(--border-strong);
+        transition-duration: var(--dur-hover-in);
+    }
 }
 
-/* The browser's own clear button for type="search"; ours (✕) replaces it. */
+.search-input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+    border-color: transparent;
+    background: var(--bg);
+}
+
+/* The browser's own clear button for type="search"; ours (x) replaces it. */
 .search-input::-webkit-search-cancel-button {
     appearance: none;
 }
 
 .search-clear {
     position: absolute;
-    top: 50%;
-    right: 1rem;
-    /* Half the 0.25rem gap below the box, so it is centred on the box itself. */
-    transform: translateY(calc(-50% + 0.125rem));
+    top: calc(50% - 2px);
+    right: 15px;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     background: none;
     border: none;
-    border-radius: 4px;
-    padding: 0.15rem 0.35rem;
+    border-radius: 6px;
     color: var(--muted);
-    font-size: 0.85rem;
-    line-height: 1;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
-.search-clear:hover {
-    color: var(--text);
+@media (hover: hover) {
+    .search-clear:hover {
+        background: var(--hover);
+    }
+
+    .search-clear:hover .icon {
+        color: var(--text);
+    }
+}
+
+.search-clear:active {
+    background: var(--press);
 }
 
 /* Takes the tree's place, and scrolls the same way. */
@@ -853,45 +1172,34 @@ li.file-drop > .tree-row {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 0.25rem 0 0.4rem;
+    padding: 2px var(--space-2) var(--space-2);
 }
 
 .search-list {
     list-style: none;
     margin: 0;
     padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
 .search-result {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
-    margin: 0 0.4rem;
-    padding: 0.4rem 0.55rem;
-    border-radius: 6px;
+    gap: 2px;
+    padding: var(--space-2) 10px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     text-decoration: none;
-}
-
-.search-result:hover {
-    background: var(--bg);
-}
-
-/* The note that is open, as in the tree. */
-.search-result.active {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-
-.search-result:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
 .search-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.92rem;
+    font-size: var(--text-ui);
     font-weight: 500;
 }
 
@@ -904,58 +1212,63 @@ li.file-drop > .tree-row {
     line-clamp: 2;
     overflow: hidden;
     color: var(--muted);
-    font-size: 0.8rem;
-    line-height: 1.4;
+    font-size: var(--text-sm);
+    line-height: 1.45;
 }
 
 /* The words that matched. */
 .search-result mark {
+    padding: 0 1px;
+    border-radius: 3px;
     background: color-mix(in srgb, var(--accent) 28%, transparent);
     color: var(--text);
-    border-radius: 2px;
 }
 
 /* ===== Tags (SidebarTags.razor) =====
-   Between the tree and the footer. Never taller than about a third of the
-   screen; a long list scrolls inside it. */
+   Between the tree and the files strip. Never taller than about a third of
+   the screen; a long list scrolls inside it. */
 
 .sidebar-tags {
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     max-height: 35dvh;
-    border-top: 1px solid var(--border);
+    margin-top: var(--space-2);
+    padding: 0 var(--space-2);
 }
 
+/* A small, muted group label, which opens and closes the list. */
 .sidebar-section-toggle {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 0.15rem;
-    padding: 0.45rem 0.75rem 0.45rem 0.65rem;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 var(--space-2);
     background: none;
     border: none;
+    border-radius: var(--radius-sm);
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     text-align: left;
+    transition:
+        background-color var(--dur-hover-out) var(--ease-out),
+        color var(--dur-hover-out) var(--ease-out);
 }
 
-.sidebar-section-toggle:hover {
-    color: var(--text);
-}
-
-.sidebar-section-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+.sidebar-section-toggle .tree-chevron {
+    width: 14px;
+    height: 14px;
 }
 
 .sidebar-section-count {
     margin-left: auto;
-    font-weight: 400;
+    font-weight: 500;
     letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
 }
 
 .tag-list {
@@ -963,36 +1276,27 @@ li.file-drop > .tree-row {
     overflow-y: auto;
     list-style: none;
     margin: 0;
-    padding: 0 0.4rem 0.5rem;
+    padding: 2px 0 var(--space-1);
 }
 
-/* Indented like the tree: the name lines up with the note names above it,
-   and a nested tag goes one step further in for each tag above it. */
+/* Indented like the tree; a nested tag goes one step further in for each
+   tag above it. */
 .tag-link {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.3rem 0.55rem 0.3rem calc(1.4rem + var(--depth, 0) * 1rem);
-    border-radius: 6px;
+    gap: var(--space-2);
+    min-height: var(--row-h);
+    margin-bottom: 2px;
+    padding: 0 10px 0 calc(var(--space-2) + var(--depth, 0) * 14px);
+    border-radius: var(--radius-sm);
     color: var(--text);
-    font-size: 0.9rem;
+    font-size: var(--text-ui);
     text-decoration: none;
-}
-
-.tag-link:hover {
-    background: var(--bg);
-}
-
-.tag-link.active {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-
-.tag-link:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
 .tag-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1001,61 +1305,8 @@ li.file-drop > .tree-row {
 .tag-count {
     margin-left: auto;
     color: var(--muted);
-    font-size: 0.8rem;
-}
-
-/* ===== Tag page (TagPage.razor) ===== */
-
-.tag-page-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.page-note {
-    margin: 1rem;
-    color: var(--muted);
-    font-size: 0.9rem;
-}
-
-.note-list {
-    list-style: none;
-    margin: 0;
-    padding: 0.5rem;
-}
-
-.note-list-item {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 8px;
-    color: var(--text);
-    text-decoration: none;
-}
-
-.note-list-item:hover {
-    background: var(--surface);
-}
-
-.note-list-item:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-}
-
-.note-list-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* The folders the note is in. */
-.note-list-path {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
 }
 
 /* ===== Graph page (Graph.razor) =====
@@ -1072,6 +1323,7 @@ li.file-drop > .tree-row {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
 /* Over the (empty) canvas, in the middle. pointer-events: none lets the mouse
@@ -1083,14 +1335,15 @@ li.file-drop > .tree-row {
     align-items: center;
     justify-content: center;
     margin: 0;
-    padding: 2rem;
+    padding: var(--space-6);
     color: var(--muted);
     text-align: center;
     pointer-events: none;
 }
 
 /* ===== File page (FilePage.razor) =====
-   A header like a note's, a line of details, and the file filling the rest. */
+   A header like a note's (the name can be edited), a line of details, and
+   the file itself in a tinted area filling the rest. */
 
 .file-page {
     flex: 1;
@@ -1100,45 +1353,56 @@ li.file-drop > .tree-row {
 }
 
 .file-header {
-    gap: 0.75rem;
+    gap: 10px;
+    padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+}
+
+/* The name: a text box that looks like a heading until it is pointed at. */
+.file-header .note-title {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    margin-left: calc(-1 * var(--space-2));
+    padding: 6px var(--space-2);
+    border-radius: var(--radius-sm);
+    font-size: 18px;
+    line-height: 1.3;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .file-header .note-title:hover {
+        background: var(--hover);
+        transition-duration: var(--dur-hover-in);
+    }
+}
+
+.file-header .note-title:focus-visible {
+    background: var(--surface);
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .file-actions {
     flex-shrink: 0;
     display: flex;
-    gap: 0.4rem;
-}
-
-/* The Download link looks like the buttons beside it. */
-.file-actions .header-button {
-    padding: 0.3rem 0.75rem;
-    color: var(--text);
-    font-size: 0.85rem;
-    text-decoration: none;
-}
-
-.header-button.danger {
-    color: var(--danger);
+    gap: 6px;
 }
 
 .file-details {
     flex-shrink: 0;
     margin: 0;
-    padding: 0.45rem 1rem;
-    border-bottom: 1px solid var(--border);
+    padding: 0 var(--space-4) var(--space-3);
     color: var(--muted);
-    font-size: 0.85rem;
-}
-
-/* "Open in a new tab", beside a PDF's details. */
-.file-details a {
-    color: var(--accent);
+    font-size: 13px;
 }
 
 .file-view {
     flex: 1;
     min-height: 0;
-    box-sizing: border-box;
+    margin: 0 var(--space-3) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface);
 }
 
 /* The photo, as large as fits without cropping or stretching. */
@@ -1146,7 +1410,7 @@ li.file-drop > .tree-row {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
+    padding: var(--space-4);
     overflow: hidden;
 }
 
@@ -1154,14 +1418,15 @@ li.file-drop > .tree-row {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
 }
 
-/* The browser's PDF viewer fills the pane. */
+/* The browser's PDF viewer fills the area. */
 .file-view-pdf {
-    width: 100%;
+    display: block;
+    width: calc(100% - 2 * var(--space-3));
     border: none;
-    background: var(--surface);
 }
 
 .file-view-media {
@@ -1169,8 +1434,8 @@ li.file-drop > .tree-row {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1rem;
-    padding: 1rem;
+    gap: var(--space-4);
+    padding: var(--space-4);
     overflow: hidden;
 }
 
@@ -1181,6 +1446,7 @@ li.file-drop > .tree-row {
 .file-view-media video {
     max-width: 100%;
     max-height: 100%;
+    border-radius: var(--radius-sm);
     background: #000;
 }
 
@@ -1189,15 +1455,23 @@ li.file-drop > .tree-row {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.75rem;
-    padding: 2rem 1rem;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-4);
     text-align: center;
     overflow: auto;
 }
 
+/* The file's kind, as a large icon on a tile. */
 .file-big-icon {
-    font-size: 3rem;
-    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    border-radius: var(--radius-xl);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
 }
 
 .file-other-name {
@@ -1207,23 +1481,48 @@ li.file-drop > .tree-row {
 }
 
 .file-other-note {
-    margin: 0 0 0.5rem;
+    margin: 0 0 var(--space-2);
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 13px;
 }
 
-/* The Download button is a link here. */
-.file-view-other .primary-button {
-    text-decoration: none;
+/* A page that doesn't exist: the message, lined up with the text. */
+.note-missing {
+    margin: var(--space-2) 0 0;
+    padding: 0 var(--page-pad, var(--sheet-pad));
+}
+
+.sheet .note-missing {
+    padding: 0 var(--sheet-pad);
+}
+
+/* ===== Reduced motion =====
+   app.css already turns off the scaling; the chevron's quarter-turn goes too. */
+@media (prefers-reduced-motion: reduce) {
+    .tree-chevron {
+        transition: none;
+    }
 }
 
 /* ===== Narrow screens (phones) =====
-   One pane at a time, and bigger touch targets. */
+   One pane at a time, edge to edge (no desk around the cards, no rounded
+   corners against the screen's edge), and bigger touch targets. */
 
 @media (width < 768px) {
+    .vault-shell {
+        gap: 0;
+        padding: 0;
+    }
+
+    .sidebar,
+    .vault-main {
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
     .sidebar {
         width: 100%;
-        border-right: none;
     }
 
     .vault-shell.pane-open .sidebar {
@@ -1234,82 +1533,86 @@ li.file-drop > .tree-row {
         display: none;
     }
 
+    .vault-main.is-desk {
+        margin-bottom: 0;
+    }
+
     .pane-back {
-        display: inline-block;
+        display: inline-flex;
     }
 
-    .tree-label {
-        padding-block: 0.6rem;
-        font-size: 1rem;
+    .pane-header {
+        padding-left: var(--space-2);
     }
 
-    /* No hover on a touch screen, so always show it. */
+    .graph-canvas {
+        border-radius: 0;
+    }
+
+    .tree-label,
+    .tag-link {
+        font-size: 15px;
+    }
+
     .tree-more {
-        padding: 0.5rem 0.6rem;
+        width: 36px;
+        height: 36px;
         opacity: 1;
     }
 
     /* Below 16px, iPhones zoom the page in when a text box gets focus. */
     .rename-input,
-    .search-input {
-        font-size: 1rem;
+    .search-input,
+    .file-header .note-title {
+        font-size: 16px;
     }
 
-    .search-input {
-        padding-block: 0.5rem;
+    .icon-button.tree-error-dismiss {
+        width: 36px;
+        height: 36px;
     }
 
     .search-clear {
-        padding: 0.4rem 0.5rem;
-        font-size: 1rem;
+        width: 36px;
+        height: 36px;
+        right: 14px;
     }
 
     .search-result {
-        padding-block: 0.6rem;
+        padding-block: 10px;
     }
 
     .search-title {
-        font-size: 1rem;
+        font-size: 15px;
     }
 
     .sidebar-section-toggle {
-        padding-block: 0.7rem;
+        min-height: 40px;
     }
 
-    .tag-link {
-        padding-block: 0.6rem;
-        font-size: 1rem;
-    }
-
-    .tree-chevron.tree-file-icon {
-        font-size: 0.9rem;
-    }
-
-    /* The file page's buttons go onto a line of their own under the name. */
+    /* The file page's buttons go onto a line of their own under the name,
+       each an equal share of it. */
     .file-header {
         flex-wrap: wrap;
-        row-gap: 0.4rem;
+        row-gap: var(--space-2);
+        padding-left: var(--space-2);
     }
 
     .file-actions {
         width: 100%;
     }
 
-    /* Each an equal share of the line, and tall enough for a finger (44 px,
-       the size Apple recommends). Flex centres the text in the Download link,
-       which as a plain link would ignore min-height. border-box makes the
-       44 px include the padding and border. */
     .file-actions .header-button {
         flex: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-sizing: border-box;
-        min-height: 2.75rem;
-        padding-block: 0.4rem;
+        padding-inline: var(--space-2);
     }
 
-    .storage-row .sidebar-button {
-        padding-block: 0.5rem;
+    .file-view {
+        margin: 0;
+        border-radius: 0;
+    }
+
+    .file-view-pdf {
+        width: 100%;
     }
 }

@@ -10,8 +10,9 @@
    isn't visible at all: the sidebar fills the screen instead (see VaultLayout). *@
 <div class="pane-scroll">
     <div class="home-empty">
+        <span class="home-mark" aria-hidden="true"><Icon Name="notebook" Size="26" /></span>
         <p>Select a note, or create one.</p>
-        <button class="primary-button" @onclick="CreateNoteAsync">New note</button>
+        <button class="primary-button" @onclick="CreateNoteAsync"><Icon Name="plus" />New note</button>
 
         @if (error is not null)
         {

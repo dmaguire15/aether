@@ -27,6 +27,9 @@ else if (file is null)
     <PageTitle>File not found — Aether</PageTitle>
 
     <div class="file-page">
+        <header class="pane-header">
+            <a class="pane-back icon-button" href="/" aria-label="Back to your notes" title="Back to your notes"><Icon Name="back" /></a>
+        </header>
         <p class="empty-state note-missing">This file doesn't exist. <a href="/">Back to your notes</a></p>
     </div>
 }
@@ -36,7 +39,8 @@ else
 
     <div class="file-page">
         <header class="pane-header file-header">
-            <a class="pane-back" href="/" aria-label="Back">←</a>
+            <a class="pane-back icon-button" href="/" aria-label="Back to your notes" title="Back to your notes"><Icon Name="back" /></a>
+            <Icon Name="@FileDisplay.Icon(file.MimeType)" Class="file-kind-icon" />
 
             @* The same as a note's title: @bind copies the text into nameDraft
                when it changes (Enter, or leaving the box), then @bind:after
@@ -47,9 +51,9 @@ else
             <div class="file-actions">
                 @* download: saved rather than opened, and Blazor leaves the
                    click to the browser instead of treating it as a page of the app. *@
-                <a class="header-button" href="@DownloadUrl" download>Download</a>
-                <button type="button" class="header-button" @onclick="() => moving = true">Move to…</button>
-                <button type="button" class="header-button danger" @onclick="TrashAsync">Move to trash</button>
+                <a class="header-button" href="@DownloadUrl" download><Icon Name="download" />Download</a>
+                <button type="button" class="header-button" @onclick="() => moving = true"><Icon Name="move" />Move to…</button>
+                <button type="button" class="header-button danger" @onclick="TrashAsync"><Icon Name="trash" />Move to trash</button>
             </div>
         </header>
 
@@ -68,7 +72,7 @@ else
 
         @if (message is not null)
         {
-            <p class="note-message" role="alert">@message</p>
+            <p class="note-message" role="alert"><Icon Name="warning" /><span>@message</span></p>
         }
 
         @* @key: when another file opens in this same page, the viewer is built
@@ -91,7 +95,7 @@ else
 
             case FileDisplay.Viewer.Audio:
                 <div class="file-view file-view-media" @key="file.Id">
-                    <span class="file-big-icon" aria-hidden="true">@FileDisplay.Icon(file.MimeType)</span>
+                    <span class="file-big-icon" aria-hidden="true"><Icon Name="@FileDisplay.Icon(file.MimeType)" Size="32" /></span>
                     @* preload="metadata": fetch only enough to show the
                        length, not the whole recording, until Play. *@
                     <audio controls preload="metadata" src="@ContentUrl"></audio>
@@ -108,10 +112,10 @@ else
 
             default:
                 <div class="file-view file-view-other" @key="file.Id">
-                    <span class="file-big-icon" aria-hidden="true">@FileDisplay.Icon(file.MimeType)</span>
+                    <span class="file-big-icon" aria-hidden="true"><Icon Name="@FileDisplay.Icon(file.MimeType)" Size="32" /></span>
                     <p class="file-other-name">@file.Name</p>
                     <p class="file-other-note">This kind of file can't be shown here.</p>
-                    <a class="primary-button" href="@DownloadUrl" download>Download</a>
+                    <a class="primary-button" href="@DownloadUrl" download><Icon Name="download" />Download</a>
                 </div>
                 break;
         }

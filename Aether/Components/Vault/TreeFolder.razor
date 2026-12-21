@@ -30,7 +30,7 @@
          @ondragend="Sidebar.EndDrag">
         @if (Sidebar.IsRenaming(Item))
         {
-            <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true">›</span>
+            <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true"><Icon Name="chevron-right" /></span>
             <RenameBox CurrentName="@Folder.Name"
                        OnCommit="name => Sidebar.RenameAsync(Item, name)"
                        OnCancel="Sidebar.CancelRename" />
@@ -42,7 +42,7 @@
             <button class="tree-label"
                     aria-expanded="@(Expanded ? "true" : "false")"
                     @onclick="() => Sidebar.ToggleFolder(Folder.Id)">
-                <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true">›</span>
+                <span class="tree-chevron @(Expanded ? "open" : "")" aria-hidden="true"><Icon Name="chevron-right" /></span>
                 <span class="tree-name">@Folder.Name</span>
             </button>
         }
@@ -53,7 +53,7 @@
                 title="More actions"
                 aria-label="More actions for @Folder.Name"
                 aria-expanded="@(MenuOpen ? "true" : "false")"
-                @onclick="() => Sidebar.ToggleMenu(Item)">⋯</button>
+                @onclick="() => Sidebar.ToggleMenu(Item)"><Icon Name="more" /></button>
 
         @if (MenuOpen)
         {
@@ -61,15 +61,15 @@
                lets OnAfterRenderAsync give it the focus, without adding it to
                the Tab order. *@
             <div class="tree-menu" tabindex="-1" @ref="menu" @onkeydown="CloseMenuOnEscape">
-                <button @onclick="() => Sidebar.CreateNoteAsync(Folder.Id)">New note</button>
-                <button @onclick="() => Sidebar.CreateFolderAsync(Folder.Id)">New folder</button>
+                <button @onclick="() => Sidebar.CreateNoteAsync(Folder.Id)"><Icon Name="new-note" />New note</button>
+                <button @onclick="() => Sidebar.CreateFolderAsync(Folder.Id)"><Icon Name="new-folder" />New folder</button>
                 @* data-upload-folder: Uploader.razor.js opens the file picker
                    for this folder during the click itself (see there). The
                    Blazor @onclick only closes the menu. *@
-                <button data-upload-folder="@Folder.Id" @onclick="Sidebar.CloseMenu">Upload files here</button>
-                <button @onclick="() => Sidebar.StartRename(Item)">Rename</button>
-                <button @onclick="() => Sidebar.OpenMove(Item, Folder.Name, Folder.ParentId)">Move to…</button>
-                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)">Move to trash</button>
+                <button data-upload-folder="@Folder.Id" @onclick="Sidebar.CloseMenu"><Icon Name="upload" />Upload files here</button>
+                <button @onclick="() => Sidebar.StartRename(Item)"><Icon Name="rename" />Rename</button>
+                <button @onclick="() => Sidebar.OpenMove(Item, Folder.Name, Folder.ParentId)"><Icon Name="move" />Move to…</button>
+                <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)"><Icon Name="trash" />Move to trash</button>
             </div>
         }
 

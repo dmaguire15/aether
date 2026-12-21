@@ -1,5 +1,7 @@
-@* A real HTML form, posted to the /Account/Logout endpoint in Program.cs. *@
+@* A real HTML form, posted to the /Account/Logout endpoint in Program.cs.
+   An icon-only button in the sidebar's footer: the words are for screen
+   readers (visually-hidden) and the tooltip (title). *@
 <form class="logout-form" method="post" action="/Account/Logout">
     <AntiforgeryToken />
-    <button type="submit" class="header-button">Sign out</button>
+    <button type="submit" class="icon-button" title="Sign out"><Icon Name="sign-out" /><span class="visually-hidden">Sign out</span></button>
 </form>

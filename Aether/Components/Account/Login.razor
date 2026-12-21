@@ -7,8 +7,13 @@
 
 <PageTitle>Sign in — Aether</PageTitle>
 
+@* The brand on the desk, and a card holding the form. *@
 <main class="account-page">
-    <h1 class="brand">Aether</h1>
+    <p class="brand"><img class="brand-mark" src="favicon.svg" alt="" width="36" height="36" />Aether</p>
+
+    <div class="account-card">
+    <h1 class="account-title">Sign in</h1>
+    <p class="account-lead">Welcome back to your notes.</p>
 
     <EditForm Model="Input" method="post" OnValidSubmit="SignIn" FormName="login" class="account-form">
         <DataAnnotationsValidator />
@@ -37,6 +42,7 @@
 
         <button type="submit" class="primary-button">Sign in</button>
     </EditForm>
+    </div>
 
     @if (Configuration.GetValue<bool>("Registration:Open"))
     {

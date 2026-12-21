@@ -37,8 +37,8 @@ else if (refused.Count > 0)
     <div class="upload-panel upload-refused" role="alert">
         <div class="upload-line">
             <span>@RefusedSummary</span>
-            <button type="button" class="tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
-                    @onclick="Dismiss">✕</button>
+            <button type="button" class="icon-button tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
+                    @onclick="Dismiss"><Icon Name="close" Size="14" /></button>
         </div>
         <ul class="upload-refusals">
             @foreach (var (refusal, index) in refused.Select((r, i) => (r, i)))
