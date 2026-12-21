@@ -201,29 +201,61 @@ Known gaps, not yet scheduled:
 
 ### Phase 4 — Files
 
-- [ ] `IFileStorage` with two implementations: a local folder for development, Azure Blob
-      for production
-- [ ] Upload endpoint (plain HTTP, which the Swift app will reuse), with a size cap
-- [ ] Download endpoint that checks ownership before serving
-- [ ] Photos shown inline, PDFs in the browser's viewer, everything else as a download
-- [ ] Embed images in notes with `![[photo.jpg]]`
-- [ ] Storage quota per user
+Done 2026-12-20, on branch `update/phase-4-files`.
+
+- [x] `IFileStorage` with two implementations: a local folder for development, Azure Blob
+      for production. Which one the live site uses is still to be decided
+      ([deploy-azure.md](deploy-azure.md), Stage 2.5)
+- [x] Upload endpoint (plain HTTP, which the Swift app will reuse), capped at 25 MB a file
+      and 10 files a request
+- [x] Download endpoint that checks ownership before serving. Types that could run as a
+      page (HTML, SVG) are always sent as downloads
+- [x] Photos shown inline, PDFs in the browser's viewer, audio and video in the browser's
+      player, everything else as a download
+- [x] Embed images in notes with `![[photo.jpg]]`. Pasting or dropping an image into the
+      editor uploads it and inserts the embed
+- [x] Storage quota per user (1 GB), shown at the bottom of the sidebar
+- [x] Files live in the sidebar tree like notes: drag, rename, move, trash, restore
+- [x] Open tabs keep each other up to date (the first half of phase 8, done early)
+
+Known gaps, not yet scheduled:
+
+- Files in the trash still count toward the quota, and nothing empties the trash. A
+  "delete forever" is needed before anyone can hit the limit (see phase 9's retention item)
+- Not yet tried on a real phone; phone browsers may not show PDFs inside the page, so the
+  file page also offers "Open in a new tab"
+- A note and a file in one folder may share a name; left for phase 9, where it matters
 
 ### Phase 5 — The public API
 
 Some endpoints exist by now for file uploads. This phase completes and hardens them.
 
-- [ ] `/api/v1/*` endpoints for everything the web app can do, calling the same services
-- [ ] Token login for apps (Identity's built-in bearer and refresh tokens). Browsers keep cookies
-- [ ] Saves carry `row_version`; a conflict returns HTTP 409
-- [ ] Generated OpenAPI document, so the Swift app's networking code can be generated from it
+Done 2026-12-20, on branch `update/phase-5-api`. The guide for whoever writes an app against
+it is [api/README.md](api/README.md); the machine-readable description is
+[api/openapi.json](api/openapi.json).
+
+- [x] `/api/v1/*` endpoints for everything the web app can do, calling the same services
+- [x] Token login for apps (Identity's built-in bearer and refresh tokens). Browsers keep cookies
+- [x] Saves carry `rowVersion`; a conflict returns HTTP 409 with the server's current note
+- [x] Generated OpenAPI document, so the Swift app's networking code can be generated from it
+
+To settle before the API is on the public internet:
+
+- An access token keeps working for up to an hour after a password change; there is no
+  "sign out everywhere" yet
+- Five wrong passwords lock the account for five minutes, on the website too, so someone
+  who knows the email could keep its owner locked out
+- Azure must keep the app's data-protection keys across restarts, or every app is signed
+  out on each deployment
+- The sign-in rate limit is per client address; check the app sees real addresses behind
+  Azure's front end
 
 ```
 POST   /api/v1/auth/login · /refresh
 GET    /api/v1/tree                      folders, plus note and file metadata
 POST   /api/v1/folders        PATCH · DELETE /api/v1/folders/{id}
 POST   /api/v1/notes          GET · PUT · DELETE /api/v1/notes/{id}
-POST   /api/v1/files          GET /api/v1/files/{id}/content
+POST   /api/v1/files          GET /api/v1/files/{id}           the file itself
 GET    /api/v1/search?q=
 ```
 
@@ -259,8 +291,11 @@ target both. Until then, the site can be installed as an app from Safari or Chro
 
 ### Phase 8 — Live updates
 
-- [ ] The server pushes "something changed" to open clients over SignalR, so an edit on the
-      phone appears on the PC without a refresh
+- [x] Open browser tabs hear about changes made in other tabs or through the API, and
+      update without a refresh (done in phase 4, through `VaultEvents`). An open editor
+      keeps its own text; the conflict banner covers a note changed elsewhere
+- [ ] The same for the phone and desktop apps: the server pushes "something changed" to
+      them over SignalR, so an edit on the PC appears on the phone without a refresh
 - [ ] Until then: refresh on focus in the browser, pull-to-refresh on the phone
 
 ### Phase 9 — Offline and the real folder
