@@ -39,7 +39,7 @@ public class WikiLinkRenderingTests
         var html = MarkdownRenderer.ToHtml("[[Nowhere|go there]]", Resolve);
 
         Assert.Contains(
-            "<span class=\"wiki-link missing\" title=\"No note with this name yet\" data-target=\"Nowhere\">go there</span>", html);
+            "<span class=\"wiki-link missing\" role=\"button\" tabindex=\"0\" title=\"No note with this name yet. Click to create it.\" data-target=\"Nowhere\">go there</span>", html);
         Assert.DoesNotContain("<a", html);
     }
 
@@ -122,13 +122,22 @@ public class WikiLinkRenderingTests
             var html = MarkdownRenderer.ToHtml(markdown, resolve);
 
             // Every element a browser would see, and every attribute on it, is
-            // one of ours: the user's text can't add any.
+            // one of ours: the user's text can't add any. role and tabindex
+            // are on the missing-link <span> so the keyboard can reach it; only
+            // those exact values are allowed.
             foreach (Match element in Regex.Matches(html, "<([A-Za-z][A-Za-z0-9]*)([^>]*)>"))
             {
                 Assert.Contains(element.Groups[1].Value, new[] { "p", "a", "span" });
                 Assert.Matches("^(\\s+[a-z-]+=\"[^\"]*\")*$", element.Groups[2].Value);
-                foreach (Match attribute in Regex.Matches(element.Groups[2].Value, "([a-z-]+)=\""))
-                    Assert.Contains(attribute.Groups[1].Value, new[] { "class", "href", "title", "data-target" });
+                foreach (Match attribute in Regex.Matches(element.Groups[2].Value, "([a-z-]+)=\"([^\"]*)\""))
+                {
+                    var (name, value) = (attribute.Groups[1].Value, attribute.Groups[2].Value);
+                    Assert.Contains(name, new[] { "class", "href", "title", "data-target", "role", "tabindex" });
+                    if (name == "role")
+                        Assert.Equal("button", value);
+                    if (name == "tabindex")
+                        Assert.Equal("0", value);
+                }
             }
             Assert.DoesNotContain("href=\"javascript", html, StringComparison.OrdinalIgnoreCase);
         }

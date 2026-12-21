@@ -24,14 +24,19 @@
     }
     else
     {
-        <p class="trash-note">Restoring a folder brings back everything that was in it.</p>
+        @* Nothing empties the trash yet, so the second sentence is worth knowing. *@
+        <p class="trash-note">
+            Restoring a folder brings back everything that was in it.
+            Files in the trash still count towards your storage.
+        </p>
 
         <ul class="trash-list">
             @foreach (var item in items)
             {
-                @* Kind as well as Id: a folder and a note can have the same id. *@
-                <li @key="(item.Kind, item.Id)" class="trash-item">
-                    <span class="trash-icon" aria-hidden="true">@(item.Kind == TrashKind.Folder ? "📁" : "📄")</span>
+                @* Key tells every item apart: a folder and a note can have the
+                   same id, and every file has Id 0 (see TrashItem). *@
+                <li @key="item.Key" class="trash-item">
+                    <span class="trash-icon" aria-hidden="true">@Icon(item)</span>
                     <span class="trash-text">
                         <span class="trash-name">@item.Name</span>
                         <span class="trash-date">Deleted @FormatUtc(item.DeletedAt)</span>
@@ -74,15 +79,33 @@
 
         // False means it had already been restored (a double click, or another
         // tab). Either way the reload below shows how things are now.
-        if (item.Kind == TrashKind.Folder)
-            await TrashService.RestoreFolderAsync(userId, item.Id);
-        else
-            await TrashService.RestoreNoteAsync(userId, item.Id);
+        switch (item.Kind)
+        {
+            case TrashKind.Folder:
+                await TrashService.RestoreFolderAsync(userId, item.Id);
+                break;
+            case TrashKind.Note:
+                await TrashService.RestoreNoteAsync(userId, item.Id);
+                break;
+            case TrashKind.File:
+                await TrashService.RestoreFileAsync(userId, item.FileId!.Value);
+                break;
+        }
 
         // Puts the item back in the sidebar and, through OnVaultChanged above,
         // refreshes this list as well.
         await Vault.ReloadAsync();
     }
+
+    // A trashed file's type isn't in TrashItem, so its icon is worked out from
+    // its name, the way the server chose the type at upload. (A file renamed
+    // to another extension may get the other picture here; it is only a picture.)
+    private static string Icon(TrashItem item) => item.Kind switch
+    {
+        TrashKind.Folder => "📁",
+        TrashKind.Note => "📄",
+        _ => FileDisplay.Icon(FileTypes.FromName(item.Name)),
+    };
 
     // The database stores times in UTC. InvariantCulture keeps the ":" a colon
     // whatever the server's language settings: in a format string, ":" means

@@ -16,8 +16,12 @@
    @ondragstart, and an element can't have both; the row's dragstart bubbles up
    to here. So does any other drag that starts inside the <li>, such as text
    selected in the rename box being dragged, which must keep its own data:
-   hence the check that it is a row being dragged. *@
-<li ondragstart="if (event.target.classList.contains('tree-row')) { event.dataTransfer.setData('text/plain', ''); event.dataTransfer.effectAllowed = 'move'; }">
+   hence the check that it is a row being dragged.
+
+   data-folder-id tells Uploader.razor.js which folder files dropped from the
+   desktop go into. It is on the <li>, which holds the folder's row and
+   everything shown inside it, so a drop anywhere on an open folder goes in. *@
+<li data-folder-id="@Folder.Id" ondragstart="if (event.target.classList.contains('tree-row')) { event.dataTransfer.setData('text/plain', ''); event.dataTransfer.effectAllowed = 'move'; }">
     @* draggable needs the words "true"/"false", like aria-expanded below. *@
     <div class="tree-row @(MenuOpen ? "menu-open" : "") @(Dragged ? "dragging" : "") @(DropTarget ? "drop-target" : "")"
          style="--depth: @Depth"
@@ -59,6 +63,10 @@
             <div class="tree-menu" tabindex="-1" @ref="menu" @onkeydown="CloseMenuOnEscape">
                 <button @onclick="() => Sidebar.CreateNoteAsync(Folder.Id)">New note</button>
                 <button @onclick="() => Sidebar.CreateFolderAsync(Folder.Id)">New folder</button>
+                @* data-upload-folder: Uploader.razor.js opens the file picker
+                   for this folder during the click itself (see there). The
+                   Blazor @onclick only closes the menu. *@
+                <button data-upload-folder="@Folder.Id" @onclick="Sidebar.CloseMenu">Upload files here</button>
                 <button @onclick="() => Sidebar.StartRename(Item)">Rename</button>
                 <button @onclick="() => Sidebar.OpenMove(Item, Folder.Name, Folder.ParentId)">Move to…</button>
                 <button class="danger" @onclick="() => Sidebar.TrashAsync(Item)">Move to trash</button>
@@ -92,7 +100,7 @@
         <ul class="tree-list">
             @* @key tells Blazor which row is which when the list changes (after a
                rename re-sorts it, say), so each component stays with its own
-               folder or note. A TreeItem rather than a bare id, because a
+               folder, note or file. A TreeItem rather than a bare id, because a
                folder and a note in the same list can have the same id. *@
             @foreach (var child in Sidebar.ChildFolders(Folder.Id))
             {
@@ -100,7 +108,11 @@
             }
             @foreach (var note in Sidebar.ChildNotes(Folder.Id))
             {
-                <TreeNote @key="TreeItem.ForNote(note.Id)" Note="note" Depth="@(Depth + 1)" />
+                <TreeLeaf @key="TreeItem.ForNote(note.Id)" Note="note" Depth="@(Depth + 1)" />
+            }
+            @foreach (var file in Sidebar.ChildFiles(Folder.Id))
+            {
+                <TreeLeaf @key="TreeItem.ForFile(file.Id)" File="file" Depth="@(Depth + 1)" />
             }
         </ul>
     }

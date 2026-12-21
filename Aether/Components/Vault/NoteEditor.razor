@@ -233,8 +233,9 @@ else
             if (disposing || editor is null)
                 return;
 
-            // The titles [[ offers to complete.
+            // The titles [[ offers to complete, and the file names ![[ offers.
             await editor.InvokeVoidAsync("setNoteTitles", OtherNoteTitles());
+            await editor.InvokeVoidAsync("setFileNames", FileNames());
         }
         catch (JSDisconnectedException)
         {
@@ -306,6 +307,49 @@ else
         {
             creatingLinkedNote = false;
         }
+        StateHasChanged();
+    }
+
+    // ----- Files pasted or dropped into the editor -----
+    // The browser uploads them (NoteEditor.razor.js, through the sidebar
+    // Uploader's sendFiles) and puts their ![[embeds]] into the text, which
+    // then saves like any typing. These keep the header and the vault in step.
+
+    // Before the upload. Returns the folder the files go into: this note's
+    // (null = the top level), so an embed finds its file first (FileLinkResolver
+    // prefers a file in the note's own folder).
+    [JSInvokable]
+    public int? StartUpload(int count)
+    {
+        message = null;
+        SetStatus(count == 1 ? "Uploading the file…" : $"Uploading {count} files…");
+        StateHasChanged();
+        return FolderId;
+    }
+
+    [JSInvokable]
+    public void UploadProgress(int percent)
+    {
+        SetStatus($"Uploading… {Math.Clamp(percent, 0, 100)}%");
+        StateHasChanged();
+    }
+
+    // stored: how many files the server kept. failed: the ones it refused,
+    // each with its reason (too big, no room left...), written for the user.
+    [JSInvokable]
+    public async Task FinishUpload(int stored, Uploader.Refusal[] failed)
+    {
+        // Back to what the status said about the note itself.
+        if (otherVersion is null && !gone)
+            ShowSaved();
+
+        if (failed.Length > 0)
+            message = string.Join(" ", failed.Select(f => $"“{f.Name}” wasn't uploaded: {f.Error}"));
+
+        // The new files in the tree, and (through OnVaultChanged) the embeds
+        // in the preview showing them rather than "missing".
+        if (stored > 0)
+            await Vault.ReloadAsync();
         StateHasChanged();
     }
 
@@ -461,8 +505,16 @@ else
     // [[Links]] are looked up among the vault's notes, by the same rule as
     // backlinks and the graph (NoteLinkResolver). A link to a title with no note
     // comes out as "missing"; clicking it creates the note (see the JavaScript).
+    //
+    // ![[Embeds]] are looked up among the vault's files (FileLinkResolver): a
+    // photo is shown, any other file becomes a link to it, and a name with no
+    // file comes out as "missing". Uploads, renames and trashing a file all
+    // reload the vault, which brings OnVaultChanged here and re-renders this.
     private string RenderMarkdown(string text) =>
-        MarkdownRenderer.ToHtml(text, NoteLinkResolver.Create(Vault.Notes, FolderId));
+        MarkdownRenderer.ToHtml(
+            text,
+            NoteLinkResolver.Create(Vault.Notes, FolderId),
+            FileLinkResolver.Create(Vault.Files, FolderId));
 
     // The folder this note is in now (null = top level). A [[link]] prefers a
     // note in the same folder when two share a title, so this matters. It is
@@ -485,6 +537,17 @@ else
             .Where(n => n.Id != NoteId)
             .Select(n => n.Title)
             .Where(t => t.IndexOfAny(['[', ']', '#']) < 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    // Every file name, each once, for the ![[ completions. Names with a
+    // bracket in them are left out: in ![[...]] a bracket ends the name, so no
+    // embed can be written for such a file.
+    private List<string> FileNames() =>
+        Vault.Files
+            .Select(f => f.Name)
+            .Where(n => n.IndexOfAny(['[', ']']) < 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -552,9 +615,11 @@ else
         }
     }
 
-    // The vault changed somewhere (often the sidebar): a note was created,
-    // renamed, moved, trashed or restored. OnChange can be raised from any code,
-    // so InvokeAsync runs the update on this component's own queue.
+    // The vault changed somewhere (often the sidebar, sometimes another tab):
+    // a note or file was created, renamed, moved, trashed or restored. OnChange
+    // can be raised from any code, so InvokeAsync runs the update on this
+    // component's own queue. Nothing here touches the text in the editor, so
+    // typing that hasn't been saved yet is never lost to a reload.
     private void OnVaultChanged()
     {
         _ = InvokeAsync(async () =>
@@ -571,16 +636,18 @@ else
             }
 
             // A [[link]] in the preview may now point at a note that exists, or
-            // at one that no longer does, without a word of the text changing.
+            // at one that no longer does, without a word of the text changing;
+            // likewise an ![[embed]] and its file (uploaded, renamed, trashed).
             UpdatePreview();
             StateHasChanged();
 
-            // And [[ should offer the titles as they are now.
+            // And [[ and ![[ should offer the names as they are now.
             if (editor is not null)
             {
                 try
                 {
                     await editor.InvokeVoidAsync("setNoteTitles", OtherNoteTitles());
+                    await editor.InvokeVoidAsync("setFileNames", FileNames());
                 }
                 catch (JSDisconnectedException)
                 {

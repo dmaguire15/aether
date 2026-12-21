@@ -1,17 +1,19 @@
 @* The left-hand column: brand and "new" buttons, the search box
-   (SidebarSearch), the folder tree, the Tags section (SidebarTags), and a
-   footer with Trash, Graph, the theme switch and sign-out.
+   (SidebarSearch), the folder tree, the Tags section (SidebarTags), the
+   Files strip (uploads and storage used), and a footer with Trash, Graph,
+   the theme switch and sign-out.
 
    All the tree's state lives here: which folders are open, which row is being
    renamed, which row's menu is open, what the Move dialog is for, what is
    being dragged and where it would be dropped. The row
-   components (TreeFolder, TreeNote) only draw themselves from it and call the
+   components (TreeFolder, TreeLeaf) only draw themselves from it and call the
    public methods below when the user does something. *@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject VaultState Vault
 @inject FolderService Folders
 @inject NoteService Notes
+@inject FileService Files
 @inject ThemeState Theme
 @inject NavigationManager Nav
 
@@ -31,7 +33,10 @@
        EventCallback: Blazor re-renders this Sidebar after it runs. *@
     <SidebarSearch OnActiveChanged="active => searching = active" />
 
-    <nav class="sidebar-tree" aria-label="Folders and notes">
+    @* data-upload-drop: files dropped from the desktop anywhere on the tree
+       are uploaded (Uploader.razor.js), into the folder they land on, or else
+       to the top level. *@
+    <nav class="sidebar-tree" aria-label="Folders, notes and files" data-upload-drop>
         @if (error is not null)
         {
             <div class="tree-error" role="alert">
@@ -41,7 +46,7 @@
             </div>
         }
 
-        @if (Vault.Folders.Count == 0 && Vault.Notes.Count == 0)
+        @if (Vault.Folders.Count == 0 && Vault.Notes.Count == 0 && Vault.Files.Count == 0)
         {
             <p class="tree-empty">No notes yet.</p>
         }
@@ -53,15 +58,19 @@
            always this same Sidebar), so Blazor needn't watch it. *@
         <CascadingValue Value="this" IsFixed="true">
             <ul class="tree-list">
-                @* Folders and notes share this list, and a folder and a note can
-                   have the same id, so the @key is a TreeItem (kind + id). *@
+                @* Folders, notes and files share this list, and a folder and a
+                   note can have the same id, so the @key is a TreeItem (kind + id). *@
                 @foreach (var folder in ChildFolders(null))
                 {
                     <TreeFolder @key="TreeItem.ForFolder(folder.Id)" Folder="folder" Depth="0" />
                 }
                 @foreach (var note in ChildNotes(null))
                 {
-                    <TreeNote @key="TreeItem.ForNote(note.Id)" Note="note" Depth="0" />
+                    <TreeLeaf @key="TreeItem.ForNote(note.Id)" Note="note" Depth="0" />
+                }
+                @foreach (var file in ChildFiles(null))
+                {
+                    <TreeLeaf @key="TreeItem.ForFile(file.Id)" File="file" Depth="0" />
                 }
             </ul>
         </CascadingValue>
@@ -87,6 +96,29 @@
     @* Below the tree, with a scroll area of its own, so the tree and its drag
        and drop are just as they were without it. *@
     <SidebarTags />
+
+    @* Uploads and storage. The numbers come from VaultState, which reloads
+       them with everything else, so they are up to date after an upload, a
+       trash or a restore without anything being done here. *@
+    <section class="sidebar-files" aria-label="Files">
+        <Uploader OnUploaded="ShowUploaded" />
+
+        <div class="storage-row">
+            @* data-upload-folder="": the top level. See Uploader. *@
+            <button type="button" class="sidebar-button" data-upload-folder="">Upload files</button>
+            @if (Vault.Usage is { } usage)
+            {
+                <span class="storage-text" title="Files in the trash count too.">@UsageText(usage)</span>
+            }
+        </div>
+        @if (Vault.Usage is { } shown)
+        {
+            @* Decoration only: the words above say the same thing. *@
+            <div class="storage-bar @(UsedFraction(shown) >= 0.9 ? "nearly-full" : "")" aria-hidden="true">
+                <div class="storage-bar-fill" style="width: @Percent(UsedFraction(shown))"></div>
+            </div>
+        }
+    </section>
 
     <footer class="sidebar-footer">
         <NavLink class="sidebar-link" href="/trash">Trash</NavLink>
@@ -121,6 +153,10 @@
     [Parameter]
     public int? ActiveNoteId { get; set; }
 
+    // The same for a file's page.
+    [Parameter]
+    public Guid? ActiveFileId { get; set; }
+
     // Ids of the folders the user has opened. Kept here rather than in each row
     // so it survives rows being re-sorted, moved and rebuilt.
     private readonly HashSet<int> expanded = [];
@@ -151,8 +187,10 @@
     // DragEnterAsync.
     private int dropTargetVisits;
 
-    // The ActiveNoteId we last opened the folders for; see OnParametersSet.
+    // The ActiveNoteId and ActiveFileId we last opened the folders for; see
+    // OnParametersSet.
     private int? lastActiveNoteId;
+    private Guid? lastActiveFileId;
 
     protected override void OnInitialized() => Vault.OnChange += OnVaultChanged;
 
@@ -160,6 +198,14 @@
     // every navigation.
     protected override void OnParametersSet()
     {
+        // The same for an open file, without the rename part: files are never
+        // renamed straight after they are created.
+        if (ActiveFileId != lastActiveFileId)
+        {
+            lastActiveFileId = ActiveFileId;
+            ExpandWithParents(Vault.Files.FirstOrDefault(f => f.Id == ActiveFileId)?.FolderId);
+        }
+
         // Only when the open note actually changes, so the user can still
         // collapse its folder afterwards.
         if (ActiveNoteId == lastActiveNoteId)
@@ -242,8 +288,8 @@
 
     // ----- Read by the rows as they draw themselves -----
 
-    // Folders first, then notes (the rows draw them in that order), each
-    // sorted by name, ignoring upper and lower case.
+    // Folders first, then notes, then files (the rows draw them in that
+    // order), each sorted by name, ignoring upper and lower case.
     public IEnumerable<Folder> ChildFolders(int? parentId) =>
         Vault.Folders
             .Where(f => f.ParentId == parentId)
@@ -253,6 +299,11 @@
         Vault.Notes
             .Where(n => n.FolderId == folderId)
             .OrderBy(n => n.Title, StringComparer.OrdinalIgnoreCase);
+
+    public IEnumerable<FileSummary> ChildFiles(int? folderId) =>
+        Vault.Files
+            .Where(f => f.FolderId == folderId)
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
 
     public bool IsExpanded(int folderId) => expanded.Contains(folderId);
     public bool IsMenuOpen(TreeItem item) => menuFor == item;
@@ -380,9 +431,12 @@
 
     public async Task RenameAsync(TreeItem item, string newName)
     {
-        await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
-            ? Folders.RenameAsync(userId, item.Id, newName)
-            : Notes.RenameAsync(userId, item.Id, newName));
+        await ChangeVaultAsync(userId => item.Kind switch
+        {
+            TreeItemKind.Folder => Folders.RenameAsync(userId, item.Id, newName),
+            TreeItemKind.Note => Notes.RenameAsync(userId, item.Id, newName),
+            _ => Files.RenameAsync(userId, item.FileId, newName),
+        });
 
         // Only now, with the vault reloaded, does the rename box go. Closing it
         // first would show the old name for a moment, until the reload arrived.
@@ -395,14 +449,19 @@
     {
         menuFor = null;
         var openNoteWasThere = NoteExists(ActiveNoteId);
+        var openFileWasThere = FileExists(ActiveFileId);
 
-        await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
-            ? Folders.TrashAsync(userId, item.Id)
-            : Notes.TrashAsync(userId, item.Id));
+        await ChangeVaultAsync(userId => item.Kind switch
+        {
+            TreeItemKind.Folder => Folders.TrashAsync(userId, item.Id),
+            TreeItemKind.Note => Notes.TrashAsync(userId, item.Id),
+            _ => Files.TrashAsync(userId, item.FileId),
+        });
 
-        // The open note went too (it was the note, or inside the folder):
-        // leave its page, which would otherwise show a note that's in the trash.
-        if (openNoteWasThere && !NoteExists(ActiveNoteId))
+        // The open note or file went too (it was the item, or inside the
+        // folder): leave its page, which would otherwise show something that's
+        // in the trash.
+        if ((openNoteWasThere && !NoteExists(ActiveNoteId)) || (openFileWasThere && !FileExists(ActiveFileId)))
             Nav.NavigateTo("/");
         StateHasChanged();
     }
@@ -529,6 +588,23 @@
 
     private void DismissError() => error = null;
 
+    // Files have been uploaded into this folder (null = the top level), and
+    // the vault reloaded: open the folder so they can be seen.
+    private void ShowUploaded(int? folderId) => ExpandWithParents(folderId);
+
+    // "212 MB of 1 GB used".
+    private static string UsageText(StorageUsage usage) =>
+        $"{FileService.FormatSize(usage.UsedBytes)} of {FileService.FormatSize(usage.QuotaBytes)} used";
+
+    // How much of the quota is used, from 0 to 1.
+    private static double UsedFraction(StorageUsage usage) =>
+        usage.QuotaBytes <= 0 ? 1 : Math.Clamp((double)usage.UsedBytes / usage.QuotaBytes, 0, 1);
+
+    // "21.4%". InvariantCulture: CSS needs a full stop, whatever language
+    // the server runs in ("21,4%" means nothing to a browser).
+    private static string Percent(double fraction) =>
+        (fraction * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
     // ----- Helpers -----
 
     // Every change to the vault goes through here. It runs the change, shows
@@ -556,13 +632,16 @@
         return noRuleBroken;
     }
 
-    // Moves a folder or note, for both the Move dialog and drag and drop.
-    // destinationId null = the top level.
+    // Moves a folder, note or file, for both the Move dialog and drag and
+    // drop. destinationId null = the top level.
     private async Task MoveItemAsync(TreeItem item, int? destinationId)
     {
-        var noRuleBroken = await ChangeVaultAsync(userId => item.Kind == TreeItemKind.Folder
-            ? Folders.MoveAsync(userId, item.Id, destinationId)
-            : Notes.MoveAsync(userId, item.Id, destinationId));
+        var noRuleBroken = await ChangeVaultAsync(userId => item.Kind switch
+        {
+            TreeItemKind.Folder => Folders.MoveAsync(userId, item.Id, destinationId),
+            TreeItemKind.Note => Notes.MoveAsync(userId, item.Id, destinationId),
+            _ => Files.MoveAsync(userId, item.FileId, destinationId),
+        });
 
         // Open the destination so the item can be seen in its new place.
         if (noRuleBroken)
@@ -599,4 +678,7 @@
 
     private bool NoteExists(int? noteId) =>
         noteId is not null && Vault.Notes.Any(n => n.Id == noteId);
+
+    private bool FileExists(Guid? fileId) =>
+        fileId is not null && Vault.Files.Any(f => f.Id == fileId);
 }

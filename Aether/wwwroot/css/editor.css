@@ -474,6 +474,33 @@
     height: auto;
 }
 
+/* ----- ![[Embedded files]] -----
+   See FileEmbedRenderer (Services/WikiLinksAndTags.cs). A photo is an <img
+   class="embed">, never wider than the preview; any other file is a link,
+   marked with a paperclip; a name with no file is a muted <span>. */
+
+.markdown-body img.embed {
+    border-radius: 6px;
+}
+
+.markdown-body a.file-link {
+    text-decoration: none;
+}
+
+.markdown-body a.file-link::before {
+    content: "📎 ";
+}
+
+.markdown-body a.file-link:hover {
+    text-decoration: underline;
+}
+
+.markdown-body .embed.missing {
+    color: var(--muted);
+    text-decoration: underline dashed;
+    text-underline-offset: 3px;
+}
+
 /* ----- Tables ----- */
 
 /* display: block lets a wide table scroll sideways instead of stretching the pane. */

@@ -1,0 +1,190 @@
+@* Uploading files: the hidden file picker, and while an upload runs, its
+   progress; afterwards, any file the server refused and why. Shows nothing
+   at all when idle.
+
+   It doesn't send anything itself. The browser does (Uploader.razor.js),
+   over plain HTTP, and reports back to the [JSInvokable] methods below. What
+   starts an upload:
+     - any button with a data-upload-folder attribute: "Upload files" in the
+       sidebar ("" = the top level), "Upload files here" in a folder's menu;
+     - files dropped from the desktop onto the folder tree.
+   The Sidebar renders exactly one Uploader. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject VaultState Vault
+@inject AntiforgeryStateProvider Antiforgery
+@inject Microsoft.Extensions.Options.IOptions<StorageOptions> StorageSettings
+@inject ILogger<Uploader> Logger
+
+@* Never shown. Uploader.razor.js clicks it when an upload button is pressed,
+   and reads the chosen files from it. multiple: several at once. *@
+<input type="file" multiple hidden @ref="input" aria-hidden="true" tabindex="-1" />
+
+@if (uploading)
+{
+    <div class="upload-panel" role="status">
+        <div class="upload-line">
+            <span>Uploading @Files(fileCount)…</span>
+            <span class="upload-percent">@percent%</span>
+        </div>
+        @* <progress> is the browser's own progress bar: screen readers
+           announce how far along it is without any extra work. *@
+        <progress class="upload-progress" max="100" value="@percent"></progress>
+    </div>
+}
+else if (refused.Count > 0)
+{
+    <div class="upload-panel upload-refused" role="alert">
+        <div class="upload-line">
+            <span>@RefusedSummary</span>
+            <button type="button" class="tree-error-dismiss" title="Dismiss" aria-label="Dismiss message"
+                    @onclick="Dismiss">✕</button>
+        </div>
+        <ul class="upload-refusals">
+            @foreach (var (refusal, index) in refused.Select((r, i) => (r, i)))
+            {
+                @* The same name can be refused twice (two "photo.jpg" from
+                   different places), so the position is the key. *@
+                <li @key="index">
+                    <span class="upload-refused-name">@refusal.Name</span>
+                    <span>@refusal.Error</span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    // Called after files have been stored and the vault reloaded, with the
+    // folder they went into (null = the top level), so the Sidebar can open it.
+    [Parameter]
+    public EventCallback<int?> OnUploaded { get; set; }
+
+    // A file the server (or the browser, for one that is too big) didn't take.
+    // The names match the JSON Uploader.razor.js sends: { name, error }.
+    public sealed record Refusal(string Name, string Error);
+
+    private ElementReference input;
+    private IJSObjectReference? module;   // Uploader.razor.js
+    private IJSObjectReference? handle;   // the object its init() returns
+    private DotNetObjectReference<Uploader>? dotNetRef;
+
+    private bool uploading;
+    private int fileCount;
+    private int percent;
+    private int storedCount;
+    private List<Refusal> refused = [];
+
+    private string RefusedSummary =>
+        storedCount == 0
+            ? (refused.Count == 1 ? "This file wasn't uploaded:" : "These files weren't uploaded:")
+            : $"{Files(storedCount)} uploaded. {(refused.Count == 1 ? "This one wasn't:" : "These weren't:")}";
+
+    private static string Files(int count) => count == 1 ? "1 file" : $"{count} files";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        var settings = StorageSettings.Value;
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Vault/Uploader.razor.js");
+            dotNetRef = DotNetObjectReference.Create(this);
+            handle = await module.InvokeAsync<IJSObjectReference>("init", input, dotNetRef, new
+            {
+                url = "/api/v1/files",
+                // The token the page was given when it was loaded. Blazor
+                // carries it from the first, plain HTTP request over to the
+                // live connection, where there is no request to read it from.
+                token = Antiforgery.GetAntiforgeryToken()?.Value,
+                maxFileBytes = settings.MaxFileBytes,
+                maxFilesPerRequest = MaxFilesPerRequest,
+                // The same words FileService uses, so the message is the same
+                // whether the browser or the server notices first.
+                tooLargeMessage = $"This file is larger than the {FileService.FormatSize(settings.MaxFileBytes)} limit.",
+            });
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab was closed while starting.
+        }
+        catch (JSException ex)
+        {
+            Logger.LogError(ex, "Couldn't start uploads");
+        }
+    }
+
+    // The most files one request may carry: Api/FileEndpoints.cs.
+    private const int MaxFilesPerRequest = Aether.Api.FileEndpoints.MaxFilesPerRequest;
+
+    // ----- Called from the browser -----
+    // [JSInvokable] methods run on this component's own queue, like event
+    // handlers, so StateHasChanged can be called directly.
+
+    [JSInvokable]
+    public void UploadStarted(int count)
+    {
+        uploading = true;
+        fileCount = count;
+        percent = 0;
+        storedCount = 0;
+        refused = [];
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void UploadProgress(int newPercent)
+    {
+        percent = Math.Clamp(newPercent, 0, 100);
+        StateHasChanged();
+    }
+
+    // Some files have been stored (the rest may still be on their way): show
+    // them in the tree now rather than at the very end.
+    [JSInvokable]
+    public async Task BatchUploaded(int? folderId)
+    {
+        await Vault.ReloadAsync();
+        await OnUploaded.InvokeAsync(folderId);
+    }
+
+    [JSInvokable]
+    public async Task UploadFinished(int stored, Refusal[] failed)
+    {
+        uploading = false;
+        storedCount = stored;
+        refused = failed.ToList();
+        StateHasChanged();
+
+        // A refusal often means the storage numbers have moved under us, say
+        // "there isn't room" because files arrived from another device. Read
+        // them again so the storage line agrees with the message. LoadAsync
+        // is the quiet kind of reload: nothing changed here, so other tabs
+        // aren't told.
+        if (failed.Length > 0)
+            await Vault.LoadAsync();
+    }
+
+    private void Dismiss() => refused = [];
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (handle is not null)
+            {
+                await handle.InvokeVoidAsync("dispose");
+                await handle.DisposeAsync();
+            }
+            if (module is not null)
+                await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone, and the listeners with it.
+        }
+        dotNetRef?.Dispose();
+    }
+}

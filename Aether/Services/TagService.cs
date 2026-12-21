@@ -18,15 +18,48 @@ public class TagService(IDbContextFactory<AppDbContext> factory)
     // Every tag the user uses, in code-point order. Tags are lower case, so for
     // plain letters that is alphabetical, and a tag comes straight before the
     // tags nested under it ("project", "project/alpha", "projects").
+    //
+    // A tag's count is the number of notes its page lists (GetNotesAsync): the
+    // notes carrying the tag or any tag nested under it, each counted once. So
+    // a note tagged only #project/alpha counts towards "project" too, and a
+    // note tagged both #project and #project/alpha counts once.
     public async Task<List<TagCount>> GetTagsAsync(int userId)
     {
         await using var context = await factory.CreateDbContextAsync();
-        return await context.NoteTags
+        var rows = await context.NoteTags
             .Where(t => t.Note.UserId == userId)
-            .GroupBy(t => t.Tag)
-            .OrderBy(g => g.Key)
-            .Select(g => new TagCount(g.Key, g.Count()))
+            .Select(t => new { t.NoteId, t.Tag })
             .ToListAsync();
+
+        // The notes that count for each tag in the list, as a set so that a
+        // note reached twice (through "project" and "project/alpha") counts once.
+        var notesByTag = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        foreach (var row in rows)
+            notesByTag.TryAdd(row.Tag, []);
+
+        // A note tagged "a/b/c" counts for "a/b/c", and for "a/b" and "a" too
+        // if those tags are in the list. Tags that nobody wrote ("a" when only
+        // "a/b" is used) aren't listed, so they get nothing.
+        foreach (var row in rows)
+        {
+            var tag = row.Tag;
+            while (true)
+            {
+                if (notesByTag.TryGetValue(tag, out var notes))
+                    notes.Add(row.NoteId);
+
+                var slash = tag.LastIndexOf('/');
+                if (slash <= 0)
+                    break;
+                tag = tag[..slash];
+            }
+        }
+
+        // Ordinal is code-point order, the same as the column's binary collation.
+        return notesByTag
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new TagCount(pair.Key, pair.Value.Count))
+            .ToList();
     }
 
     // The user's live notes carrying the tag or a tag nested under it: "project"

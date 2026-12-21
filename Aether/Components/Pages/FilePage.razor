@@ -1,0 +1,261 @@
+@page "/file/{FileId:guid}"
+@layout VaultLayout
+@implements IDisposable
+@inject FileService Files
+@inject VaultState Vault
+@inject NavigationManager Nav
+
+@* One uploaded file: a header with its name (which can be edited, like a
+   note's title), its details and what can be done with it, and under that
+   the file itself, shown by the browser where that is safe:
+     - photos (PNG, JPEG, GIF, WebP...) fitted to the pane;
+     - PDFs in the browser's own PDF viewer;
+     - audio and video in the browser's own player;
+     - everything else as an icon, the details and a Download button.
+   What gets a viewer is decided by FileDisplay.ViewerFor, which follows the
+   download endpoint: a type it sends as a download is never shown here.
+
+   {FileId:guid}: the address only matches when that part is a GUID, and
+   Blazor hands it over already parsed. *@
+
+@if (!loaded)
+{
+    @* Nothing to show for the moment it takes to read the file's details. *@
+}
+else if (file is null)
+{
+    <PageTitle>File not found — Aether</PageTitle>
+
+    <div class="file-page">
+        <p class="empty-state note-missing">This file doesn't exist. <a href="/">Back to your notes</a></p>
+    </div>
+}
+else
+{
+    <PageTitle>@file.Name — Aether</PageTitle>
+
+    <div class="file-page">
+        <header class="pane-header file-header">
+            <a class="pane-back" href="/" aria-label="Back">←</a>
+
+            @* The same as a note's title: @bind copies the text into nameDraft
+               when it changes (Enter, or leaving the box), then @bind:after
+               renames the file. *@
+            <input class="note-title" @bind="nameDraft" @bind:after="RenameAsync"
+                   maxlength="@VaultName.MaxLength" autocomplete="off" spellcheck="false" aria-label="File name" />
+
+            <div class="file-actions">
+                @* download: saved rather than opened, and Blazor leaves the
+                   click to the browser instead of treating it as a page of the app. *@
+                <a class="header-button" href="@DownloadUrl" download>Download</a>
+                <button type="button" class="header-button" @onclick="() => moving = true">Move to…</button>
+                <button type="button" class="header-button danger" @onclick="TrashAsync">Move to trash</button>
+            </div>
+        </header>
+
+        <p class="file-details">
+            @FileService.FormatSize(file.SizeBytes) · <span title="@file.MimeType">@FileDisplay.Kind(file.MimeType)</span>
+            · Uploaded @FormatUtc(file.CreatedAt)
+            @if (FileDisplay.ViewerFor(file.MimeType) == FileDisplay.Viewer.Pdf)
+            {
+                @* Many phone browsers (Chrome on Android among them) can't show a
+                   PDF inside a page and leave the frame below empty. Opened on
+                   its own, the phone hands it to its PDF app. Handy on a
+                   computer too, for a bigger view. *@
+                <text> · </text><a href="@ContentUrl" target="_blank" rel="noopener">Open in a new tab</a>
+            }
+        </p>
+
+        @if (message is not null)
+        {
+            <p class="note-message" role="alert">@message</p>
+        }
+
+        @* @key: when another file opens in this same page, the viewer is built
+           afresh instead of having its address swapped (a video would
+           otherwise go on showing the old one's last frame). *@
+        @switch (FileDisplay.ViewerFor(file.MimeType))
+        {
+            case FileDisplay.Viewer.Image:
+                <div class="file-view file-view-image" @key="file.Id">
+                    <img src="@ContentUrl" alt="@file.Name" />
+                </div>
+                break;
+
+            case FileDisplay.Viewer.Pdf:
+                @* The browser's PDF viewer, in a frame. The endpoint lets PDFs
+                   (and only those) run the viewer's own script; see
+                   Api/FileEndpoints.cs. *@
+                <iframe class="file-view file-view-pdf" @key="file.Id" src="@ContentUrl" title="@file.Name"></iframe>
+                break;
+
+            case FileDisplay.Viewer.Audio:
+                <div class="file-view file-view-media" @key="file.Id">
+                    <span class="file-big-icon" aria-hidden="true">@FileDisplay.Icon(file.MimeType)</span>
+                    @* preload="metadata": fetch only enough to show the
+                       length, not the whole recording, until Play. *@
+                    <audio controls preload="metadata" src="@ContentUrl"></audio>
+                </div>
+                break;
+
+            case FileDisplay.Viewer.Video:
+                <div class="file-view file-view-media" @key="file.Id">
+                    @* playsinline: on an iPhone, play in the page rather than
+                       jumping to full screen. *@
+                    <video controls playsinline preload="metadata" src="@ContentUrl"></video>
+                </div>
+                break;
+
+            default:
+                <div class="file-view file-view-other" @key="file.Id">
+                    <span class="file-big-icon" aria-hidden="true">@FileDisplay.Icon(file.MimeType)</span>
+                    <p class="file-other-name">@file.Name</p>
+                    <p class="file-other-note">This kind of file can't be shown here.</p>
+                    <a class="primary-button" href="@DownloadUrl" download>Download</a>
+                </div>
+                break;
+        }
+    </div>
+
+    @if (moving)
+    {
+        <MoveDialog ItemName="@file.Name"
+                    CurrentFolderId="file.FolderId"
+                    OnChoose="MoveAsync"
+                    OnCancel="() => moving = false" />
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid FileId { get; set; }
+
+    private bool loaded;
+
+    // Null when there is no such file for this user (never was, someone
+    // else's, or in the trash): the page then says it doesn't exist.
+    private StoredFile? file;
+
+    // The file this page has loaded, to tell a new address from a re-render.
+    private Guid? loadedId;
+
+    // What the name box holds while it is being edited.
+    private string nameDraft = "";
+
+    // Shown under the header when something was refused (a name already
+    // taken in the folder, say). Written for the user by FileService.
+    private string? message;
+
+    private bool moving;
+
+    private string ContentUrl => MarkdownRenderer.FileUrl(file!.Id);
+    private string DownloadUrl => $"{MarkdownRenderer.FileUrl(file!.Id)}?download=1";
+
+    protected override void OnInitialized() => Vault.OnChange += OnVaultChanged;
+
+    // Clicking another file in the sidebar keeps this same page and only
+    // changes FileId, so the loading happens here rather than in OnInitialized.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (FileId == loadedId)
+            return;
+        loadedId = FileId;
+        message = null;
+        moving = false;
+        await LoadAsync();
+    }
+
+    // The vault changed: perhaps this file was renamed, moved or trashed in
+    // the sidebar, or in another tab. Raised by other code, hence InvokeAsync.
+    private void OnVaultChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Vault.OnChange -= OnVaultChanged;
+
+    private async Task LoadAsync()
+    {
+        var id = FileId;
+        var userId = await Vault.GetUserIdAsync();
+        var found = await Files.GetAsync(userId, id);
+
+        // Another file was opened while this one was loading.
+        if (id != FileId)
+            return;
+
+        // Keep what the user is typing in the name box, unless the name itself
+        // changed (renamed somewhere else).
+        if (found is null || file is null || found.Id != file.Id || found.Name != file.Name)
+            nameDraft = found?.Name ?? "";
+
+        file = found;
+        loaded = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (file is null)
+            return;
+        message = null;
+        var newName = nameDraft.Trim();
+
+        // An empty box puts the old name back; an unchanged name needs no save.
+        if (newName.Length == 0 || newName == file.Name)
+        {
+            nameDraft = file.Name;
+            return;
+        }
+
+        try
+        {
+            var userId = await Vault.GetUserIdAsync();
+            await Files.RenameAsync(userId, file.Id, newName);
+        }
+        catch (VaultRuleException ex)
+        {
+            message = ex.Message;
+            nameDraft = file.Name;
+        }
+
+        // Reloads this page too (OnVaultChanged), and the sidebar.
+        await Vault.ReloadAsync();
+    }
+
+    // The Move dialog's choice. folderId null = the top level.
+    private async Task MoveAsync(int? folderId)
+    {
+        moving = false;
+        if (file is null)
+            return;
+        message = null;
+
+        try
+        {
+            var userId = await Vault.GetUserIdAsync();
+            await Files.MoveAsync(userId, file.Id, folderId);
+        }
+        catch (VaultRuleException ex)
+        {
+            message = ex.Message;
+        }
+        await Vault.ReloadAsync();
+    }
+
+    private async Task TrashAsync()
+    {
+        if (file is null)
+            return;
+        var userId = await Vault.GetUserIdAsync();
+        await Files.TrashAsync(userId, file.Id);
+        await Vault.ReloadAsync();
+
+        // As when an open note goes to the trash: back to the start.
+        Nav.NavigateTo("/");
+    }
+
+    // As on the Trash page: the database keeps UTC.
+    private static string FormatUtc(DateTime utc) =>
+        utc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+}

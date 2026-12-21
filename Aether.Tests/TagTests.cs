@@ -67,6 +67,52 @@ public sealed class TagTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task A_tag_counts_the_notes_with_its_nested_tags_each_once()
+    {
+        var user = await db.AddUserAsync();
+        await NoteAsync(user, "Kickoff", "#project");
+        await NoteAsync(user, "Alpha notes", "#project/alpha");
+        await NoteAsync(user, "Deep", "#project/alpha/design");
+        await NoteAsync(user, "Both", "#project #project/alpha");
+        await NoteAsync(user, "Plural", "#projects");
+
+        var result = await tags.GetTagsAsync(user);
+
+        Assert.Equal(
+            [
+                new TagCount("project", 4),
+                new TagCount("project/alpha", 3),
+                new TagCount("project/alpha/design", 1),
+                new TagCount("projects", 1),
+            ],
+            result);
+    }
+
+    [Fact]
+    public async Task Every_count_matches_the_number_of_notes_on_the_tag_page()
+    {
+        var user = await db.AddUserAsync();
+        await NoteAsync(user, "One", "#a #a/b #c-d");
+        await NoteAsync(user, "Two", "#a/b/c");
+        await NoteAsync(user, "Three", "#a/b #a/x #c");
+        await NoteAsync(user, "Four", "#c/d #a_b");
+        var trashed = await NoteAsync(user, "Trashed", "#a #a/b/c #c");
+        await notes.TrashAsync(user, trashed);
+
+        foreach (var (tag, count) in await tags.GetTagsAsync(user))
+            Assert.True(count == (await tags.GetNotesAsync(user, tag)).Count, $"#{tag}: count {count}");
+    }
+
+    [Fact]
+    public async Task A_nested_tag_counts_without_its_parent_being_listed()
+    {
+        var user = await db.AddUserAsync();
+        await NoteAsync(user, "Only nested", "#area/garden");
+
+        Assert.Equal([new TagCount("area/garden", 1)], await tags.GetTagsAsync(user));
+    }
+
+    [Fact]
     public async Task An_underscore_in_a_tag_is_not_a_wildcard()
     {
         var user = await db.AddUserAsync();

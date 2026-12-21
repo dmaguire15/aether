@@ -298,7 +298,11 @@ internal sealed class WikiLinkRenderer : HtmlObjectRenderer<WikiLinkInline>
             // can offer to create that note when the link is clicked. It goes
             // through WriteEscape like the label, so it cannot break out of the
             // attribute.
-            renderer.Write("<span class=\"wiki-link missing\" title=\"No note with this name yet\" data-target=\"");
+            //
+            // role="button" and tabindex="0" let the keyboard reach it: Tab
+            // stops on it, and screen readers announce it as a button. Enter
+            // and Space then create the note, like a click (NoteEditor.razor.js).
+            renderer.Write("<span class=\"wiki-link missing\" role=\"button\" tabindex=\"0\" title=\"No note with this name yet. Click to create it.\" data-target=\"");
             renderer.WriteEscape(link.Target);
             renderer.Write("\">");
             renderer.WriteEscape(link.Label);

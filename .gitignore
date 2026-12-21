@@ -490,3 +490,6 @@ $RECYCLE.BIN/
 
 # Uploaded files kept on disk in development (LocalFileStorage)
 App_Data/
+
+# Temporary working copies made by Claude Code agents
+.claude/worktrees/

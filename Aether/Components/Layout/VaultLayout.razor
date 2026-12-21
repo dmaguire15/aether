@@ -20,7 +20,7 @@ else
        so the CSS shows the sidebar on the home page and the main pane on
        every other page. Wide screens ignore it and show both. *@
     <div class="vault-shell @(IsHome ? "" : "pane-open")">
-        <Sidebar ActiveNoteId="ActiveNoteId" />
+        <Sidebar ActiveNoteId="ActiveNoteId" ActiveFileId="ActiveFileId" />
         <main class="vault-main">
             @Body
         </main>
@@ -34,7 +34,7 @@ else
 
         // The first render happens straight away, before this finishes; that
         // is when "Loading…" shows. Blazor renders again once it has finished.
-        await Vault.ReloadAsync();
+        await Vault.LoadAsync();
     }
 
     // The properties below read the address fresh from NavigationManager every
@@ -62,18 +62,17 @@ else
     private bool IsHome => CurrentPath.Length == 0;
 
     // The note being shown, read from an address like "note/12". Null otherwise.
-    private int? ActiveNoteId
+    private int? ActiveNoteId =>
+        PathId("note") is { } text && int.TryParse(text, out var id) ? id : null;
+
+    // The file being shown, from an address like "file/0f8fad5b-d9cb-469f-a165-70867728950e".
+    private Guid? ActiveFileId =>
+        PathId("file") is { } text && Guid.TryParse(text, out var id) ? id : null;
+
+    // The second part of an address "kind/id", when its first part is kind.
+    private string? PathId(string kind)
     {
-        get
-        {
-            var parts = CurrentPath.Split('/');
-            if (parts.Length == 2
-                && parts[0].Equals("note", StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(parts[1], out var id))
-            {
-                return id;
-            }
-            return null;
-        }
+        var parts = CurrentPath.Split('/');
+        return parts.Length == 2 && parts[0].Equals(kind, StringComparison.OrdinalIgnoreCase) ? parts[1] : null;
     }
 }

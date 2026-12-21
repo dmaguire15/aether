@@ -299,6 +299,13 @@
     transform: rotate(90deg);
 }
 
+/* A file's icon sits where a folder's chevron would, so its name lines up
+   with the names around it. Emoji are drawn larger than letters; this keeps
+   one inside the chevron's width. */
+.tree-chevron.tree-file-icon {
+    font-size: 0.8rem;
+}
+
 /* Hidden with opacity rather than display: none, so it can still be reached
    with Tab; it appears on hover, on keyboard focus, and while its menu is open. */
 .tree-more {
@@ -386,12 +393,161 @@
     pointer-events: none;
 }
 
+/* Files dragged in from the desktop (Uploader.razor.js adds these classes as
+   the pointer moves). Over a folder, its row is marked like a folder taking a
+   moved item; anywhere else on the tree, a strip at the bottom says the files
+   will go to the top level, like .tree-top-drop. */
+li.file-drop > .tree-row {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.sidebar-tree.file-drop-top::after {
+    content: "Drop to upload to the top level";
+    position: sticky;
+    bottom: 0;
+    margin: auto 0.4rem 0;
+    padding: calc(0.55rem - 1px);
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.85rem;
+    text-align: center;
+    pointer-events: none;
+}
+
 .tree-top-drop.drop-target .tree-top-drop-label {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     border: 2px solid var(--accent);
     color: var(--text);
     /* One pixel less padding for the one pixel more border, so it doesn't jump. */
     padding: calc(0.55rem - 1px);
+}
+
+/* ===== Files strip: uploads and storage (Sidebar.razor, Uploader.razor) =====
+   Between the Tags section and the footer. */
+
+.sidebar-files {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.55rem 0.75rem 0.6rem;
+    border-top: 1px solid var(--border);
+}
+
+.storage-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.storage-text {
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* A thin bar under the numbers. The fill's width is set inline (a percentage). */
+.storage-bar {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+
+.storage-bar-fill {
+    height: 100%;
+    min-width: 2px;
+    background: var(--accent);
+}
+
+.storage-bar.nearly-full .storage-bar-fill {
+    background: var(--danger);
+}
+
+/* Progress while uploading, or the files that were refused. */
+.upload-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+}
+
+.upload-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.upload-line > span:first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.upload-percent {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* The browser's own <progress>, restyled to match the storage bar. Each
+   engine draws it differently, hence the three sets of selectors. */
+.upload-progress {
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border: none;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+
+.upload-progress::-webkit-progress-bar {
+    background: var(--border);
+}
+
+.upload-progress::-webkit-progress-value {
+    background: var(--accent);
+    transition: width 0.2s ease;
+}
+
+.upload-progress::-moz-progress-bar {
+    background: var(--accent);
+}
+
+.upload-refused {
+    color: var(--danger);
+}
+
+/* A long list scrolls inside itself rather than squeezing the tree away. */
+.upload-refusals {
+    max-height: 25dvh;
+    overflow-y: auto;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.upload-refusals li {
+    display: flex;
+    flex-direction: column;
+    padding: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+.upload-refusals li + li {
+    border-top: 1px solid var(--border);
+}
+
+.upload-refused-name {
+    color: var(--text);
+    font-weight: 500;
 }
 
 /* ===== Row menu =====
@@ -442,7 +598,8 @@
    a fast double click on ⋯ can't press an item the menu has opened under it.
    The animation holds pointer-events: none until it ends, then drops back to the
    normal value (auto). */
-.tree-menu button {
+.tree-menu button,
+.tree-menu a {
     animation: menu-item-arm 250ms step-end;
 }
 
@@ -456,16 +613,21 @@
     }
 }
 
-.tree-menu button {
+/* The file menu's Download is a link (see TreeLeaf), drawn like the buttons. */
+.tree-menu button,
+.tree-menu a {
     padding: 0.45rem 0.7rem;
     background: none;
     border: none;
     border-radius: 6px;
+    color: var(--text);
     font-size: 0.9rem;
     text-align: left;
+    text-decoration: none;
 }
 
-.tree-menu button:hover {
+.tree-menu button:hover,
+.tree-menu a:hover {
     background: var(--surface);
 }
 
@@ -927,6 +1089,134 @@
     pointer-events: none;
 }
 
+/* ===== File page (FilePage.razor) =====
+   A header like a note's, a line of details, and the file filling the rest. */
+
+.file-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.file-header {
+    gap: 0.75rem;
+}
+
+.file-actions {
+    flex-shrink: 0;
+    display: flex;
+    gap: 0.4rem;
+}
+
+/* The Download link looks like the buttons beside it. */
+.file-actions .header-button {
+    padding: 0.3rem 0.75rem;
+    color: var(--text);
+    font-size: 0.85rem;
+    text-decoration: none;
+}
+
+.header-button.danger {
+    color: var(--danger);
+}
+
+.file-details {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0.45rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+/* "Open in a new tab", beside a PDF's details. */
+.file-details a {
+    color: var(--accent);
+}
+
+.file-view {
+    flex: 1;
+    min-height: 0;
+    box-sizing: border-box;
+}
+
+/* The photo, as large as fits without cropping or stretching. */
+.file-view-image {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    overflow: hidden;
+}
+
+.file-view-image img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+/* The browser's PDF viewer fills the pane. */
+.file-view-pdf {
+    width: 100%;
+    border: none;
+    background: var(--surface);
+}
+
+.file-view-media {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 1rem;
+    overflow: hidden;
+}
+
+.file-view-media audio {
+    width: min(32rem, 100%);
+}
+
+.file-view-media video {
+    max-width: 100%;
+    max-height: 100%;
+    background: #000;
+}
+
+.file-view-other {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 2rem 1rem;
+    text-align: center;
+    overflow: auto;
+}
+
+.file-big-icon {
+    font-size: 3rem;
+    line-height: 1;
+}
+
+.file-other-name {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.file-other-note {
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+/* The Download button is a link here. */
+.file-view-other .primary-button {
+    text-decoration: none;
+}
+
 /* ===== Narrow screens (phones) =====
    One pane at a time, and bigger touch targets. */
 
@@ -989,5 +1279,37 @@
     .tag-link {
         padding-block: 0.6rem;
         font-size: 1rem;
+    }
+
+    .tree-chevron.tree-file-icon {
+        font-size: 0.9rem;
+    }
+
+    /* The file page's buttons go onto a line of their own under the name. */
+    .file-header {
+        flex-wrap: wrap;
+        row-gap: 0.4rem;
+    }
+
+    .file-actions {
+        width: 100%;
+    }
+
+    /* Each an equal share of the line, and tall enough for a finger (44 px,
+       the size Apple recommends). Flex centres the text in the Download link,
+       which as a plain link would ignore min-height. border-box makes the
+       44 px include the padding and border. */
+    .file-actions .header-button {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        min-height: 2.75rem;
+        padding-block: 0.4rem;
+    }
+
+    .storage-row .sidebar-button {
+        padding-block: 0.5rem;
     }
 }
