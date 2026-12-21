@@ -1,10 +1,25 @@
 /* ===== Note editor =====
    The page that opens one note: Components/Vault/NoteEditor.razor.
-   Colours come only from the variables on .app-root (app.css). The editor's own
-   colours are set in NoteEditor.razor.js, with the same variables. */
+   Colours, sizes and timings are the tokens in app.css. The editor's own
+   look (the caret, the selection, the [[ list) is set in NoteEditor.razor.js,
+   with the same tokens.
 
-/* Fills the main pane of VaultLayout. That pane doesn't scroll, so the editor
-   and the preview each scroll on their own, inside .note-body. */
+   The note is a sheet of paper on the desk:
+
+     .note-editor
+       .note-body               the desk area; centres the sheet(s)
+         section.sheet          the page: rounded top, sides, no bottom
+           .sheet-bar           save status, Linked from, the view menu
+           .note-message / .conflict-banner
+           .sheet-scroll        what scrolls: the title, then the text
+             input.note-title
+             .editor-pane       CodeMirror
+             article.preview-pane   (Preview only)
+         section.sheet.sheet-preview   (Split only: the preview, on its own sheet)
+
+   The sheet runs off the bottom of the window: a note has no last page. */
+
+/* Fills the main area. The desk itself never scrolls; each sheet does. */
 .note-editor {
     flex: 1;
     min-height: 0;
@@ -12,50 +27,80 @@
     flex-direction: column;
 }
 
-.note-missing {
-    padding: 0 1.5rem;
-}
+/* ===== The desk and its sheets =====
+   A grid that centres one column (Edit, Preview) or two (Split). Each column
+   is at most --sheet-max wide, as wide as a printed page; minmax(0, ...) lets
+   it shrink below that when the window is narrower, instead of spilling out.
+   So as the window narrows, the empty desk beside the sheet goes first, then
+   the sheet itself gets narrower. */
+.note-body {
+    --sheet-max: 816px;   /* a Letter page at 96 dpi: the width of a page in Word */
 
-.note-missing a {
-    color: var(--accent);
-}
-
-/* ===== Header ===== */
-
-.note-header {
-    gap: 0.75rem;
-}
-
-/* Looks like a heading until you point at it or click into it. */
-.note-title {
     flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, var(--sheet-max));
+    grid-template-rows: minmax(0, 1fr);
+    justify-content: center;
+    gap: var(--gap-shell);
+}
+
+.note-body.mode-split {
+    grid-template-columns: repeat(2, minmax(0, var(--sheet-max)));
+}
+
+/* One sheet. A card with rounded top corners, a faint edge and a soft shadow,
+   and no bottom: its bottom edge is the window's (vault.css lets the main
+   area run to the very bottom on this page), so it looks as if the page
+   carries on below.
+
+   --sheet-pad is the space between the sheet's edges and the text. It grows
+   with the sheet: 100% in padding means the width of the box the padding is
+   in, so "20% - 67px" is 96 px on a full-width sheet and shrinks as the
+   sheet narrows, never below 16 px (clamp: lowest, preferred, highest). The
+   title, the editor and the preview all use this one expression, and all sit
+   in the same box, so their text starts at exactly the same left edge. */
+.sheet {
+    --sheet-pad: clamp(16px, 20% - 67px, 96px);
+    --text-top: 4px;      /* between the title and the first line */
+    --text-end: 40dvh;    /* empty space below the last line, to type into */
+
     min-width: 0;
-    font: inherit;
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: var(--text);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 0.3rem 0.5rem;
-    transition: border-color 0.12s ease;
-}
-
-.note-title:hover {
-    border-color: var(--border);
-}
-
-.note-title:focus {
-    outline: none;
-    border-color: var(--accent);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     background: var(--bg);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-card), inset 0 1px 0 var(--highlight);
+}
+
+/* ===== The bar along the top of the sheet =====
+   Quiet: a muted word on the left, small icon buttons on the right. Its left
+   padding is the text's, so the save status lines up with the title. */
+.sheet-bar {
+    flex-shrink: 0;
+    position: relative;
+    z-index: 2;   /* its menus open over the text below, and over a second sheet */
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 48px;
+    padding: var(--space-2) var(--space-2) 0 var(--sheet-pad);
+}
+
+/* Only on a phone (see vault.css), where the sidebar is hidden while a note
+   is open. Going home brings it back. */
+.sheet-bar .pane-back {
+    margin-left: calc(var(--space-2) - var(--sheet-pad));
 }
 
 .save-status {
     min-width: 0;
-    max-width: 16rem;
+    margin-right: auto;   /* pushes the buttons right, so they never move when it changes */
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -63,66 +108,198 @@
 
 .save-status.is-error {
     color: var(--danger);
+    font-weight: 500;
 }
 
-/* Edit / Split / Preview: three buttons joined into one control. */
-.mode-switch {
-    display: inline-flex;
-    flex-shrink: 0;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-}
-
-.mode-switch button {
-    background: none;
-    border: none;
-    padding: 0.3rem 0.75rem;
-    font-size: 0.85rem;
+/* "Preview", on the second sheet in Split. */
+.sheet-label {
     color: var(--muted);
-    transition: background 0.12s ease, color 0.12s ease;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
-.mode-switch button + button {
-    border-left: 1px solid var(--border);
-}
-
-.mode-switch button:hover {
-    color: var(--text);
-}
-
-.mode-switch button[aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--bg);
-}
-
-.mode-switch button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-}
-
-/* A rename that was refused: the reason, under the header. */
-.note-message {
+/* ===== The view menu (Edit, Split, Preview) and the Linked from popover =====
+   Both are .menu (the menu style is in vault.css), opening under their
+   button, from its right-hand corner. */
+.mode-control,
+.backlinks {
+    position: relative;
     flex-shrink: 0;
-    margin: 0;
-    padding: 0.45rem 1rem;
-    font-size: 0.85rem;
-    color: var(--danger);
-    border-bottom: 1px solid var(--border);
 }
 
-/* ===== Conflict banner ===== */
+.mode-menu,
+.backlinks-popover {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    right: 0;
+    z-index: 11;
+    transform-origin: top right;
+}
 
+.mode-menu {
+    width: 15rem;
+}
+
+/* The tick beside the current view. Always laid out, shown only when
+   checked, so the labels never shift. */
+.menu-check {
+    margin-left: auto;
+    visibility: hidden;
+}
+
+.menu-item[aria-checked="true"] .menu-check {
+    visibility: visible;
+    color: var(--accent);
+}
+
+.menu-item[aria-checked="true"] {
+    font-weight: inherit;
+}
+
+/* The shortcut, under the choices. */
+.menu-note {
+    margin: var(--space-1) 0 0;
+    padding: var(--space-2) 10px var(--space-1);
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.menu-note kbd {
+    margin-right: var(--space-1);
+    padding: 1px 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface);
+}
+
+/* The view button shows the current view's icon. A narrow window has no
+   room for Split (see the end of this file); there Split looks like Edit,
+   and so does its icon. */
+.mode-icon-narrow {
+    display: none;
+}
+
+/* ----- Linked from ----- */
+
+/* The button: a link icon, and the count when other notes link here. With a
+   count it stands out (the accent colour, in a pill), so it is easy to spot;
+   without one it is as quiet as the other buttons. The words "Linked from"
+   are there for screen readers (hidden like .visually-hidden). */
+.backlinks-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: var(--control-h);
+    height: var(--control-h);
+    padding: 0 var(--space-2);
+    justify-content: center;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    transition:
+        background-color var(--dur-hover-out) var(--ease-out),
+        color var(--dur-hover-out) var(--ease-out),
+        transform var(--dur-press) var(--ease-out);
+}
+
+.backlinks-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.backlinks.has-links .backlinks-toggle {
+    background: var(--selected);
+    color: var(--accent);
+}
+
+.backlinks.has-links .backlinks-toggle .icon {
+    color: var(--accent);
+}
+
+@media (hover: hover) {
+    .backlinks-toggle:hover {
+        background: var(--hover);
+        color: var(--text);
+        transition-duration: var(--dur-hover-in);
+    }
+
+    .backlinks-toggle:hover .icon {
+        color: var(--text);
+    }
+
+    .backlinks.has-links .backlinks-toggle:hover {
+        background: var(--selected-hover);
+        color: var(--accent);
+    }
+
+    .backlinks.has-links .backlinks-toggle:hover .icon {
+        color: var(--accent);
+    }
+}
+
+.backlinks-toggle:active {
+    transform: scale(var(--press-scale));
+    transition-duration: var(--dur-press);
+}
+
+.backlinks-popover {
+    width: min(20rem, calc(100vw - 2 * var(--space-4)));
+}
+
+.backlinks-list {
+    max-height: min(18rem, 50dvh);
+    overflow-y: auto;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.backlinks-empty {
+    margin: 0;
+    padding: var(--space-1) 10px var(--space-2);
+    color: var(--muted);
+}
+
+/* ===== Messages on the sheet =====
+   Under the bar, in a tinted box lined up with the text: a refused rename or
+   upload (.note-message), or the note changed elsewhere (.conflict-banner).
+   They matter, so they are tinted, not quiet. */
+.note-message,
 .conflict-banner {
     flex-shrink: 0;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 0.75rem;
-    padding: 0.6rem 1rem;
-    font-size: 0.9rem;
-    background: color-mix(in srgb, var(--danger) 10%, var(--bg));
-    border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+    gap: var(--space-2) var(--space-3);
+    margin: var(--space-2) max(var(--space-2), calc(var(--sheet-pad) - var(--space-3))) 0;
+    padding: 10px var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+    border-radius: var(--radius-md);
+    background: var(--danger-tint);
+    color: var(--text);
+    font-size: var(--text-ui);
+}
+
+.note-message .icon,
+.conflict-banner .icon {
+    align-self: flex-start;
+    margin-top: 1px;
+    color: var(--danger);
+}
+
+.conflict-banner {
+    flex-wrap: wrap;
 }
 
 .conflict-banner span {
@@ -130,159 +307,160 @@
     min-width: 12rem;
 }
 
-.conflict-banner button {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.3rem 0.8rem;
-    font-size: 0.85rem;
-    transition: border-color 0.12s ease;
-}
+/* ===== What scrolls: the title and the text =====
+   One scroll area for both, so the title goes up and away as you scroll,
+   like the first line of a document. The editor inside isn't a scroll area
+   of its own; CodeMirror follows this one.
 
-.conflict-banner button:hover {
-    border-color: var(--accent);
-}
-
-/* ===== Body: editor and preview =====
-   A grid with one row that takes all the height. Edit and Preview show one
-   pane; Split shows two equal columns. A hidden pane gets display: none rather
-   than being removed, because CodeMirror lives inside the editor pane. */
-
-.note-body {
+   scrollbar-gutter: stable keeps the scrollbar's space even before the note
+   is long enough to need it, so the text doesn't re-wrap the moment it is.
+   cursor: text: the whole sheet is the place to click to write. */
+.sheet-scroll {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    position: relative;   /* NoteEditor.razor.js measures the editor's place in here */
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    cursor: text;
 }
 
-.note-body.mode-split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.mode-preview .sheet-main .sheet-scroll {
+    cursor: auto;
 }
 
-.note-body.mode-split .preview-pane {
-    border-left: 1px solid var(--border);
+/* The title: the first line on the page, larger. A text box with no box
+   around it; the caret shows when it is being edited. */
+.note-title {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-5) var(--sheet-pad) var(--space-2);
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text);
+    caret-color: var(--accent);
+    font: inherit;
+    font-size: 30px;
+    font-weight: 650;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
 }
 
-.note-body.mode-edit .preview-pane,
+.note-title:focus,
+.note-title:focus-visible {
+    outline: none;
+}
+
+.note-title::selection {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* CodeMirror builds the editor in here (see NoteEditor.razor.js for its
+   padding and height, which make it cover the rest of the sheet). */
+.editor-pane {
+    min-width: 0;
+}
+
+/* A hidden pane gets display: none rather than being removed, because
+   CodeMirror lives inside the editor pane. */
 .note-body.mode-preview .editor-pane {
     display: none;
 }
 
-/* CodeMirror's own scroller (.cm-scroller) scrolls inside this pane. */
-.editor-pane {
-    min-height: 0;
-    overflow: hidden;
+/* The [[ list pops in like the app's menus (from its top corner, or its
+   bottom one when it opens above the line). */
+@keyframes cm-pop-in {
+    from {
+        opacity: 0;
+        transform: scale(var(--pop-scale));
+    }
 }
 
-/* The padding keeps the text in a centred column the same width as the
-   editor's (46rem including 1.5rem padding each side, so 43rem of text), while
-   the scrollbar stays at the pane's edge. 100% in padding means the pane's
-   width, so the side padding grows with the pane but never drops below 1.5rem. */
+.cm-tooltip-autocomplete.cm-tooltip-above {
+    transform-origin: bottom left !important;
+}
+
+/* The preview, on the same page: the same side padding as the text, so
+   switching to Preview leaves every line where it starts. */
 .preview-pane {
+    padding: var(--text-top) var(--sheet-pad) var(--text-end);
+    cursor: auto;
+}
+
+/* Split: the preview's own sheet, scrolling by itself. */
+.sheet-preview .preview-pane {
+    flex: 1;
     min-height: 0;
+    padding-top: var(--space-5);
     overflow-y: auto;
-    box-sizing: border-box;
-    padding: 2rem max(1.5rem, calc((100% - 43rem) / 2));
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
 }
 
-/* ===== Backlinks bar (BacklinksPanel.razor) =====
-   Under the editor and preview, in every view. Closed, it is one line; open,
-   its list scrolls inside it rather than squeezing the note. */
-
-.backlinks {
-    flex-shrink: 0;
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-    font-size: 0.85rem;
-}
-
-.backlinks-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.15rem;
-    width: 100%;
-    padding: 0.4rem 0.75rem;
-    background: none;
-    border: none;
-    color: var(--muted);
-    text-align: left;
-}
-
-.backlinks-toggle:hover {
-    color: var(--text);
-}
-
-.backlinks-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-}
-
-/* Lined up with the words "Linked from", past the chevron. */
-.backlinks-list {
-    max-height: min(9rem, 25dvh);
-    overflow-y: auto;
-    list-style: none;
-    margin: 0;
-    padding: 0 0.75rem 0.5rem 1.9rem;
-}
-
-.backlinks-list li + li {
-    margin-top: 0.2rem;
-}
-
-.backlinks-link {
-    color: var(--accent);
-    text-decoration: none;
-    overflow-wrap: anywhere;
-}
-
-.backlinks-link:hover {
-    text-decoration: underline;
-}
-
-.backlinks-empty {
-    margin: 0;
-    padding: 0 0.75rem 0.5rem 1.9rem;
-    color: var(--muted);
-}
-
-/* Too narrow for two columns: Split behaves like Edit, and its button goes. */
-@media (max-width: 767.98px) {
+/* ===== Narrow windows =====
+   Too narrow for two sheets side by side (on a phone, or a desktop window
+   with the sidebar taking its share): Split behaves like Edit, and the menu
+   offers only Edit and Preview. */
+@media (width < 900px) {
     .note-body.mode-split {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: minmax(0, var(--sheet-max));
     }
 
-    .note-body.mode-split .preview-pane {
+    .note-body.mode-split .sheet-preview,
+    .mode-menu .mode-item-split {
         display: none;
     }
 
-    .mode-switch .mode-split-button {
+    .mode-icon-wide {
         display: none;
     }
 
-    /* Split looks the same as Edit here, so draw the Edit button as the pressed
-       one; otherwise neither visible button would be. :has() asks "does the
-       switch contain a pressed Split button?". Same colours as aria-pressed. */
-    .mode-switch:has(.mode-split-button[aria-pressed="true"]) button:first-child {
-        background: var(--accent);
-        color: var(--bg);
+    .mode-icon-narrow {
+        display: block;
     }
 
-    /* A bigger target for a finger. */
-    .backlinks-toggle {
-        padding-block: 0.6rem;
+    /* Split looks the same as Edit here, so Edit gets the tick. :has() asks
+       "does the menu contain a checked Split item?". */
+    .mode-menu:has(.mode-item-split[aria-checked="true"]) .mode-item-edit .menu-check {
+        visibility: visible;
+        color: var(--accent);
+    }
+}
+
+/* A phone: the sheet goes edge to edge, so it has no corners, edge or shadow
+   against the screen's sides (the rest of the phone layout is in vault.css;
+   these are here because this file is loaded after it, and would win). */
+@media (width < 768px) {
+    .note-body {
+        gap: 0;
+    }
+
+    .sheet {
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .note-title {
+        font-size: 26px;
     }
 }
 
 /* ===== Rendered markdown =====
-   The HTML MarkdownRenderer produces. Same size and line height as the editor. */
+   The HTML MarkdownRenderer produces. The same size, line height and font as
+   the text in the editor, so the preview reads as the same page. */
 
 .markdown-body {
-    font-size: 1.05rem;
-    line-height: 1.7;
+    font-size: var(--text-body);
+    line-height: 1.6;
     color: var(--text);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;   /* a long address breaks rather than widening the page */
 }
 
 .markdown-body > :first-child {
@@ -299,21 +477,21 @@
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-    margin: 1.6em 0 0.6em;
+    margin: 1.6em 0 0.5em;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+    overflow-wrap: break-word;
+    /* A jump to a heading ("#tasks") leaves a little room above it. */
+    scroll-margin-top: var(--space-4);
 }
 
 .markdown-body h1 {
     font-size: 1.75em;
-    padding-bottom: 0.3em;
-    border-bottom: 1px solid var(--border);
 }
 
 .markdown-body h2 {
     font-size: 1.4em;
-    padding-bottom: 0.25em;
-    border-bottom: 1px solid var(--border);
 }
 
 .markdown-body h3 {
@@ -355,8 +533,10 @@
     text-decoration: none;
 }
 
-.markdown-body a.wiki-link:hover {
-    text-decoration: underline;
+@media (hover: hover) {
+    .markdown-body a.wiki-link:hover {
+        text-decoration: underline;
+    }
 }
 
 /* A link to a note that doesn't exist yet (a <span>, see MarkdownRenderer).
@@ -367,26 +547,33 @@
     text-decoration: underline dashed;
     text-underline-offset: 3px;
     cursor: pointer;
+    border-radius: var(--radius-xs);
 }
 
-.markdown-body .wiki-link.missing:hover {
-    color: var(--text);
+@media (hover: hover) {
+    .markdown-body .wiki-link.missing:hover {
+        color: var(--text);
+    }
 }
 
 /* A #tag, as a small pill. */
 .markdown-body a.tag {
     display: inline-block;
-    padding: 0 0.5em;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    padding: 0 0.55em;
+    border-radius: var(--radius-pill);
+    background: var(--selected);
     color: var(--accent);
     font-size: 0.85em;
     line-height: 1.6;
     text-decoration: none;
+    transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 
-.markdown-body a.tag:hover {
-    background: color-mix(in srgb, var(--accent) 26%, transparent);
+@media (hover: hover) {
+    .markdown-body a.tag:hover {
+        background: color-mix(in srgb, var(--accent) 26%, transparent);
+        transition-duration: var(--dur-hover-in);
+    }
 }
 
 /* ----- Lists ----- */
@@ -409,6 +596,10 @@
     margin: 0 0 0.5em;
 }
 
+.markdown-body li::marker {
+    color: var(--muted);
+}
+
 /* "- [ ] todo" and "- [x] done". The renderer gives each such item the class
    task-list-item and puts a disabled checkbox at its start, which takes the
    place of the bullet. The bullet is removed per item, not for the whole list
@@ -423,7 +614,7 @@
 .markdown-body .task-list-item input[type="checkbox"] {
     margin: 0 0.5em 0 -1.3em;
     vertical-align: middle;
-    accent-color: var(--accent);
+    accent-color: var(--accent-fill);
 }
 
 /* ----- Quotes, code, rules ----- */
@@ -433,26 +624,29 @@
     margin-right: 0;
     padding: 0 1em;
     color: var(--muted);
-    border-left: 3px solid var(--border);
+    border-left: 3px solid var(--border-strong);
 }
 
 .markdown-body code {
-    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
-    font-size: 0.9em;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     padding: 0.1em 0.35em;
 }
 
+/* A code block scrolls sideways inside itself; it never widens the page. */
 .markdown-body pre {
-    font-size: 0.9em;
-    line-height: 1.5;
+    max-width: 100%;
+    font-size: 0.875em;
+    line-height: 1.55;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 0.9em 1em;
     overflow-x: auto;
+    overflow-wrap: normal;
 }
 
 /* Inside a code block the block itself has the background and border. */
@@ -461,11 +655,12 @@
     background: none;
     border: none;
     padding: 0;
+    border-radius: 0;
 }
 
 .markdown-body hr {
     border: none;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--border-strong);
     margin: 2em 0;
 }
 
@@ -476,23 +671,37 @@
 
 /* ----- ![[Embedded files]] -----
    See FileEmbedRenderer (Services/WikiLinksAndTags.cs). A photo is an <img
-   class="embed">, never wider than the preview; any other file is a link,
+   class="embed">, never wider than the page; any other file is a link,
    marked with a paperclip; a name with no file is a muted <span>. */
 
 .markdown-body img.embed {
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
+    box-shadow: 0 0 0 1px var(--border);
 }
 
 .markdown-body a.file-link {
     text-decoration: none;
 }
 
+/* The paperclip: Lucide's "paperclip" icon (ISC licence, see
+   THIRD-PARTY-NOTICES.md), drawn as a mask, so it takes the link's colour
+   (background: currentColor shows through the icon's shape). */
 .markdown-body a.file-link::before {
-    content: "📎 ";
+    content: "";
+    display: inline-block;
+    width: 0.95em;
+    height: 0.95em;
+    margin-right: 0.25em;
+    vertical-align: -0.12em;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-.markdown-body a.file-link:hover {
-    text-decoration: underline;
+@media (hover: hover) {
+    .markdown-body a.file-link:hover {
+        text-decoration: underline;
+    }
 }
 
 .markdown-body .embed.missing {
@@ -503,18 +712,20 @@
 
 /* ----- Tables ----- */
 
-/* display: block lets a wide table scroll sideways instead of stretching the pane. */
+/* display: block lets a wide table scroll sideways inside itself instead of
+   widening the page. */
 .markdown-body table {
     display: block;
     width: max-content;
     max-width: 100%;
     overflow-x: auto;
+    overflow-wrap: normal;
     border-collapse: collapse;
 }
 
 .markdown-body th,
 .markdown-body td {
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     padding: 0.4em 0.75em;
     text-align: left;
 }

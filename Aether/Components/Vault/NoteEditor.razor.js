@@ -5,7 +5,7 @@
 // loads it with import(), the browser's way of loading a JavaScript module.
 //
 // The C# side calls create() once, and gets back an object whose methods
-// (setText, getText, takePending, setNoteTitles, setFileNames, destroy) it can
+// (setText, getText, takePending, setNoteTitles, setFileNames, focus, destroy) it can
 // call later. In the other direction we call the component's [JSInvokable]
 // methods through dotNetRef.
 
@@ -44,35 +44,53 @@ const highlightStyle = HighlightStyle.define([
 ]);
 
 // The editor's own look. "&" means the editor's outer element; the other keys
-// are CSS selectors for parts of the editor CodeMirror creates.
+// are CSS selectors for parts of the editor CodeMirror creates. The values are
+// the app's design tokens (app.css), so dark mode just works.
+//
+// The editor isn't a box with its own scrollbar: it is as tall as its text,
+// and the sheet around it (.sheet-scroll in editor.css) scrolls title and
+// text together. CodeMirror works out which lines are on screen from that
+// outer scroller by itself.
+//
+// Its content element (.cm-content) covers the whole sheet: the side padding,
+// the space beside short lines and the empty space below the last line are
+// all part of it, so a click anywhere there is a click in the editor, and
+// CodeMirror puts the caret in the nearest line (or at the end, below the
+// text) by itself. --fill is the height of the sheet below the title, kept up
+// to date by create() below; --sheet-pad, the side padding, is the same
+// expression the title and the preview use (editor.css), so all three start
+// at exactly the same left edge.
 const theme = EditorView.theme({
     "&": {
-        height: "100%", // fill the pane; the scroller inside does the scrolling
-        backgroundColor: "transparent", // the pane behind supplies the colour
+        backgroundColor: "transparent", // the sheet behind supplies the colour
         color: "var(--text)",
-        fontSize: "1.05rem",
+        fontSize: "var(--text-body)",
     },
     "&.cm-focused": {
         outline: "none",
     },
     ".cm-scroller": {
-        overflow: "auto",
-        fontFamily: "inherit", // the app's font, not CodeMirror's default monospace
-        lineHeight: "1.7",
+        fontFamily: "var(--font-ui)", // the app's own font, not CodeMirror's monospace
+        lineHeight: "1.6",
+        overflow: "visible",
     },
-    // The text column: a readable width, centred. Matches .markdown-body in
-    // editor.css so the editor and preview line up.
     ".cm-content": {
-        maxWidth: "46rem",
-        margin: "0 auto",
-        padding: "2rem 1.5rem",
-        caretColor: "var(--text)",
+        padding: "var(--text-top) var(--sheet-pad) var(--text-end)",
+        minHeight: "var(--fill, 0px)",
+        // An I-beam everywhere on the sheet, not only over the letters.
+        cursor: "text",
     },
+    // No indent of its own, so the text lines up with the title above it.
+    ".cm-line": {
+        padding: "0",
+    },
+    // A 2 px caret in the accent colour. (It jumps, it doesn't glide.)
     ".cm-cursor, .cm-dropCursor": {
-        borderLeftColor: "var(--text)",
+        borderLeft: "2px solid var(--accent)",
+        marginLeft: "-1px",
     },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-        backgroundColor: "color-mix(in srgb, var(--accent) 25%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)",
     },
     ".cm-placeholder": {
         color: "var(--muted)",
@@ -81,28 +99,36 @@ const theme = EditorView.theme({
     ".cm-wiki-link, .cm-tag": {
         color: "var(--accent)",
     },
-    // The list of note titles that [[ opens (see noteTitleCompletions below).
-    // CodeMirror's own colours are fixed greys and blues; these follow the theme.
+    // The list of note titles that [[ opens (see noteTitleCompletions below):
+    // a popover like the app's menus. CodeMirror's own colours are fixed
+    // greys and blues; these follow the theme.
     ".cm-tooltip.cm-tooltip-autocomplete": {
-        backgroundColor: "var(--bg)",
+        backgroundColor: "var(--raised)",
         color: "var(--text)",
         border: "1px solid var(--border)",
-        borderRadius: "8px",
-        padding: "0.25rem",
-        boxShadow: "0 6px 20px color-mix(in srgb, var(--text) 18%, transparent)",
+        borderRadius: "var(--radius-md)",
+        padding: "var(--space-1)",
+        boxShadow: "var(--shadow-pop), inset 0 1px 0 var(--highlight)",
+        fontSize: "var(--text-ui)",
+        transformOrigin: "top left",
+        animation: "cm-pop-in var(--dur-pop-in) var(--ease-out)",
     },
     ".cm-tooltip.cm-tooltip-autocomplete > ul": {
-        fontFamily: "inherit",
-        maxHeight: "14rem",
+        fontFamily: "var(--font-ui)",
+        maxHeight: "16rem",
         maxWidth: "min(24rem, 80vw)",
+        scrollbarWidth: "thin",
     },
     ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
-        padding: "0.3rem 0.6rem",
-        borderRadius: "6px",
-        lineHeight: "1.4",
+        display: "flex",
+        alignItems: "center",
+        minHeight: "var(--row-h)",
+        padding: "0 var(--space-3)",
+        borderRadius: "var(--radius-sm)",
+        lineHeight: "1.3",
     },
     ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
-        backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)",
+        backgroundColor: "var(--selected)",
         color: "var(--text)",
     },
     ".cm-completionMatchedText": {
@@ -111,6 +137,16 @@ const theme = EditorView.theme({
         color: "var(--accent)",
     },
 });
+
+// How far above the bottom of the sheet the line being typed is kept, as a
+// share of the sheet's visible height. CodeMirror scrolls the caret into view
+// as you type; this margin makes it stop short of the bottom edge, so the
+// line you are writing sits about two thirds of the way down, never jammed
+// against the edge of the window. The empty space it scrolls into is the
+// padding below the text (--text-end in editor.css), which is larger.
+const TYPING_MARGIN = 0.3;
+
+const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 
 // Draws [[links]] and #tags in the accent colour as you type them, so they
 // stand out from the text around them. A MatchDecorator finds every match of a
@@ -157,10 +193,16 @@ const linkAndTagTint = ViewPlugin.fromClass(
 //    page has <base href="/">, so the browser reads "#tasks" as "/#tasks", and
 //    Blazor would leave the note for the home page. Instead we scroll the
 //    preview to the heading ourselves, or do nothing for a bare "#".
-export function handlePreviewLinks(preview, dotNetRef) {
+//
+// root is the element holding the sheets (.note-body), not the preview itself:
+// the preview is drawn in a different place in Preview and in Split, and is
+// taken away in Edit, but root stays for as long as the note is open. A click
+// anywhere in it reaches root ("bubbles up"), and the listener checks whether
+// it came from inside a preview. That is called event delegation.
+export function handlePreviewLinks(root, dotNetRef) {
     // The note was closed while the editor was still starting, so the page
     // element is already gone. Nothing to do, and not worth an error.
-    if (!preview) {
+    if (!root) {
         return;
     }
 
@@ -170,11 +212,11 @@ export function handlePreviewLinks(preview, dotNetRef) {
             .catch(() => {});
     }
 
-    preview.addEventListener("keydown", (event) => {
+    root.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== " ") {
             return;
         }
-        const missing = event.target.closest(".wiki-link.missing");
+        const missing = event.target.closest(".preview-pane .wiki-link.missing");
         if (missing) {
             // Space would otherwise scroll the preview, as it does on a page.
             event.preventDefault();
@@ -182,7 +224,12 @@ export function handlePreviewLinks(preview, dotNetRef) {
         }
     });
 
-    preview.addEventListener("click", (event) => {
+    root.addEventListener("click", (event) => {
+        const preview = event.target.closest(".preview-pane");
+        if (!preview) {
+            return;
+        }
+
         const missing = event.target.closest(".wiki-link.missing");
         if (missing) {
             createLinkedNote(missing);
@@ -204,6 +251,43 @@ export function handlePreviewLinks(preview, dotNetRef) {
             // characters that mean something in a CSS selector.
             const target = preview.querySelector("#" + CSS.escape(href.slice(1)));
             target?.scrollIntoView();
+        }
+    });
+}
+
+// The view menu has just opened (NoteEditor.razor). Puts the focus on the
+// view that is checked, so Enter, Escape and the arrow keys work at once, and
+// lets the arrow keys, Home and End move between the choices, as in any menu.
+// Blazor makes a new menu element each time it opens, so this runs each time.
+export function openMenu(menu) {
+    if (!menu) {
+        return;
+    }
+
+    // The choices that are showing. (On a phone Split is hidden by the CSS;
+    // a hidden element has no offsetParent.)
+    const items = () => Array.from(menu.querySelectorAll("[role^='menuitem']"))
+        .filter((item) => item.offsetParent !== null);
+
+    const checked = items().find((item) => item.getAttribute("aria-checked") === "true");
+    (checked ?? items()[0])?.focus({ preventScroll: true });
+
+    menu.addEventListener("keydown", (event) => {
+        const list = items();
+        const index = list.indexOf(document.activeElement);
+        let next = null;
+        if (event.key === "ArrowDown") {
+            next = list[(index + 1) % list.length];
+        } else if (event.key === "ArrowUp") {
+            next = list[(index - 1 + list.length) % list.length];
+        } else if (event.key === "Home") {
+            next = list[0];
+        } else if (event.key === "End") {
+            next = list[list.length - 1];
+        }
+        if (next) {
+            event.preventDefault(); // the arrow keys would scroll the page too
+            next.focus();
         }
     });
 }
@@ -395,6 +479,13 @@ export function create(element, dotNetRef, text) {
     // Called by CodeMirror after every change to the editor: typing, selection
     // moves, focus changes...
     function onUpdate(update) {
+        // Whether the caret last moved because of typing (see typingMargin).
+        if (update.transactions.some((tr) => tr.isUserEvent("select.pointer"))) {
+            typing = false;
+        } else if (update.transactions.some((tr) => tr.scrollIntoView)) {
+            typing = update.docChanged;
+        }
+
         // Keep waiting embeds at the same place in the text. -1: text typed
         // exactly where an embed is waiting goes after it, as it was pasted first.
         if (update.docChanged) {
@@ -419,6 +510,15 @@ export function create(element, dotNetRef, text) {
         }
     }
 
+    // Keeps the line being typed clear of the bottom of the sheet: while the
+    // caret moves because of typing, the bottom TYPING_MARGIN of the sheet
+    // counts as covered, so CodeMirror scrolls the caret above it. Only while
+    // typing: dragging a selection near the bottom, or a click there, must not
+    // make the page jump. scrollMargins asks the function each time it scrolls.
+    let typing = false;
+    const typingMargin = EditorView.scrollMargins.of(() =>
+        typing && scroller ? { bottom: Math.round(scroller.clientHeight * TYPING_MARGIN) } : null);
+
     // An "extension" is one piece of editor behaviour. CodeMirror starts out
     // bare; everything it does comes from the list of extensions it is given.
     const extensions = [
@@ -436,6 +536,7 @@ export function create(element, dotNetRef, text) {
         autocompletion({ override: [linkCompletions], icons: false }),
         fileHandlers,                           // pasted and dropped files
         theme,
+        typingMargin,                           // the line being typed stays clear of the bottom
         EditorView.updateListener.of(onUpdate),
     ];
 
@@ -443,6 +544,83 @@ export function create(element, dotNetRef, text) {
         parent: element,
         state: EditorState.create({ doc: text, extensions }),
     });
+
+    // ----- The sheet around the editor -----
+    //
+    // The parts of the page around the editor (see NoteEditor.razor): the
+    // sheet's scrolling part, the sheet, and the element holding the sheets.
+    const scroller = element.closest(".sheet-scroll");
+    const sheet = element.closest(".sheet");
+    const body = element.closest(".note-body");
+
+    // --fill: how tall the editor must be to reach the bottom of the sheet,
+    // so that the empty space below a short note is still the editor, and a
+    // click there puts the caret at the end. It changes whenever the sheet
+    // does (the window is resized, a message appears above the text), and a
+    // ResizeObserver calls fit() each time that happens.
+    function fit() {
+        if (scroller) {
+            const fill = scroller.clientHeight - element.offsetTop;
+            element.style.setProperty("--fill", Math.max(0, fill) + "px");
+        }
+    }
+    const resizeObserver = new ResizeObserver(fit);
+    if (scroller) {
+        resizeObserver.observe(scroller);
+    }
+    fit();
+
+    // A click on the sheet that isn't on the text or a control (above the
+    // first line, say) still puts the caret in the text, at the nearest place.
+    // Clicks beside and below the text need nothing: they land on the editor
+    // itself, which covers that space (see the theme above).
+    function onSheetMouseDown(event) {
+        if (event.button !== 0 || !scroller || scroller.offsetParent === null
+            || element.offsetParent === null // Preview: the editor is hidden
+            || event.target.closest(".cm-content, input, textarea, button, a, select, .menu, .sheet-bar, .note-message, .conflict-banner, .preview-pane")) {
+            return;
+        }
+        // A click on the sheet's scrollbar is for the scrollbar.
+        const box = scroller.getBoundingClientRect();
+        if (event.clientX > box.left + scroller.clientLeft + scroller.clientWidth) {
+            return;
+        }
+        event.preventDefault(); // stops the click taking the focus elsewhere
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+        view.dispatch({ selection: { anchor: pos }, userEvent: "select.pointer" });
+        view.focus();
+    }
+    sheet?.addEventListener("mousedown", onSheetMouseDown);
+
+    // The mouse wheel over the empty desk beside the sheet scrolls the note,
+    // as it would over the sheet. Left alone it would do nothing, since the
+    // desk itself never scrolls. passive: false lets preventDefault work.
+    function onDeskWheel(event) {
+        if (!scroller || event.ctrlKey || event.target.closest(".sheet, .menu, .dialog")) {
+            return;
+        }
+        // The wheel can count in pixels, lines or pages (deltaMode 0, 1, 2).
+        const unit = event.deltaMode === 1 ? 16 * 1.6 : event.deltaMode === 2 ? scroller.clientHeight : 1;
+        scroller.scrollBy({ top: event.deltaY * unit, left: 0 });
+        event.preventDefault();
+    }
+    body?.addEventListener("wheel", onDeskWheel, { passive: false });
+
+    // Ctrl+E (⌘E on a Mac) anywhere on the page, from the editor or the
+    // preview: switch between Edit and Preview. The C# side decides which.
+    // "true" listens in the capture phase, before the editor sees the key.
+    function onKeyDown(event) {
+        const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+        if (!mod || event.altKey || event.shiftKey || event.key.toLowerCase() !== "e") {
+            return;
+        }
+        event.preventDefault(); // the browser's own Ctrl+E is "search"
+        if (event.repeat || document.querySelector(".dialog")) {
+            return;
+        }
+        dotNetRef.invokeMethodAsync("ToggleViewFromKeyboard").catch(() => {});
+    }
+    document.addEventListener("keydown", onKeyDown, true);
 
     return {
         // Replace the whole text, e.g. with the other version after a conflict.
@@ -487,9 +665,18 @@ export function create(element, dotNetRef, text) {
             fileNames = names ?? [];
         },
 
+        // After Ctrl+E back into Edit: typing carries on where the caret was.
+        focus() {
+            view.focus();
+        },
+
         destroy() {
             destroyed = true;
             clearTimer();
+            resizeObserver.disconnect();
+            sheet?.removeEventListener("mousedown", onSheetMouseDown);
+            body?.removeEventListener("wheel", onDeskWheel, { passive: false });
+            document.removeEventListener("keydown", onKeyDown, true);
             view.destroy();
         },
     };

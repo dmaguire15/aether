@@ -9,10 +9,19 @@
 @implements IDisposable
 @inject VaultState Vault
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
-@if (!Vault.Loaded)
+@if (!ready)
 {
-    <p class="vault-loading">Loading…</p>
+    @* The shape of the screen, empty, while the vault loads: the cards are
+       there at once and fill in, rather than the whole layout jumping in.
+       role="status" lets a screen reader announce "Loading…". *@
+    <div class="vault-shell is-loading">
+        <div class="sidebar" aria-hidden="true"></div>
+        <div class="vault-main">
+            <p class="vault-loading" role="status">Loading…</p>
+        </div>
+    </div>
 }
 else
 {
@@ -21,20 +30,32 @@ else
        every other page. Wide screens ignore it and show both. *@
     <div class="vault-shell @(IsHome ? "" : "pane-open")">
         <Sidebar ActiveNoteId="ActiveNoteId" ActiveFileId="ActiveFileId" />
-        <main class="vault-main">
+        @* is-desk: the note page has no card of its own; its sheet sits
+           straight on the desk (see .vault-main.is-desk in vault.css). *@
+        <main class="vault-main @(IsNotePage ? "is-desk" : "")">
             @Body
         </main>
     </div>
 }
 
 @code {
+    // True once the vault and the saved note view have both been read.
+    private bool ready;
+
     protected override async Task OnInitializedAsync()
     {
         Nav.LocationChanged += OnLocationChanged;
 
         // The first render happens straight away, before this finishes; that
         // is when "Loading…" shows. Blazor renders again once it has finished.
+        //
+        // The note view saved in the browser (Edit, Split or Preview) is read
+        // at the same time, and nothing is drawn until both are in, so a note
+        // never flashes up in the wrong view first.
+        var savedMode = EditorModeStore.LoadAsync(JS, Vault);
         await Vault.LoadAsync();
+        await savedMode;
+        ready = true;
     }
 
     // The properties below read the address fresh from NavigationManager every
@@ -60,6 +81,9 @@ else
     }
 
     private bool IsHome => CurrentPath.Length == 0;
+
+    // Any note page, even one whose number isn't a valid note.
+    private bool IsNotePage => PathId("note") is not null;
 
     // The note being shown, read from an address like "note/12". Null otherwise.
     private int? ActiveNoteId =>

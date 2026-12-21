@@ -6,10 +6,16 @@
 @inject ILogger<NoteEditor> Logger
 
 @* One note, opened: a CodeMirror editor (running in the browser, see
-   NoteEditor.razor.js), a rendered preview beside it, autosave, and the
-   "Linked from" bar (BacklinksPanel) underneath.
-   NotePage creates a fresh NoteEditor for every note, so everything here is
-   about exactly one note. *@
+   NoteEditor.razor.js), a rendered preview, autosave, and "Linked from"
+   (BacklinksPanel). NotePage creates a fresh NoteEditor for every note, so
+   everything here is about exactly one note.
+
+   The note is drawn as a sheet of paper on the desk: a card as wide as a
+   printed page at most, its top edge and sides visible, running off the
+   bottom of the window (a note has no bottom; it grows as you type). On it,
+   from the top: a slim bar (save status, Linked from, the view menu), any
+   message, then the part that scrolls: the title, as the page's first line,
+   and the text. In Split view a second sheet beside it shows the preview. *@
 
 @if (!loaded)
 {
@@ -20,7 +26,14 @@ else if (notFound)
     <PageTitle>Note not found — Aether</PageTitle>
 
     <div class="note-editor">
-        <p class="empty-state note-missing">This note doesn't exist. <a href="/">Back to your notes</a></p>
+        <div class="note-body mode-edit">
+            <section class="sheet sheet-main sheet-empty">
+                <div class="sheet-bar">
+                    <a class="pane-back icon-button" href="/" aria-label="Back to your notes" title="Back to your notes"><Icon Name="back" /></a>
+                </div>
+                <p class="empty-state note-missing">This note doesn't exist. <a href="/">Back to your notes</a></p>
+            </section>
+        </div>
     </div>
 }
 else
@@ -28,58 +41,122 @@ else
     <PageTitle>@title — Aether</PageTitle>
 
     <div class="note-editor">
-        <header class="pane-header note-header">
-            <a class="pane-back" href="/" aria-label="Back">←</a>
+        <div class="note-body @ModeClass" @ref="bodyElement">
+            <section class="sheet sheet-main" aria-label="Note">
+                <div class="sheet-bar note-header">
+                    @* Only shown on narrow screens, where the sidebar is hidden
+                       while a note is open. Going home brings the sidebar back. *@
+                    <a class="pane-back icon-button" href="/" aria-label="Back to your notes" title="Back to your notes"><Icon Name="back" /></a>
 
-            @* @bind copies the field's text into titleDraft when it changes (Enter, or
-               leaving the field), then @bind:after runs RenameAsync. @bind rather than
-               value + @onchange so that putting the old title back really updates the
-               box (see RenameAsync). *@
-            <input class="note-title" @bind="titleDraft" @bind:after="RenameAsync"
-                   maxlength="@VaultName.MaxLength" autocomplete="off" aria-label="Note title" />
+                    @* A word that changes in place ("Unsaved changes", "Saving…",
+                       "Saved"), never moving anything around it. *@
+                    <span class="save-status @(statusIsError ? "is-error" : "")" role="status">@status</span>
 
-            <span class="save-status @(statusIsError ? "is-error" : "")" role="status">@status</span>
+                    @* "Linked from": how many notes link here, and a list of them. *@
+                    <BacklinksPanel NoteId="NoteId" />
 
-            <div class="mode-switch" role="group" aria-label="View">
-                <button type="button" aria-pressed="@Pressed(EditorMode.Edit)"
-                        @onclick="() => SetModeAsync(EditorMode.Edit)">Edit</button>
-                <button type="button" class="mode-split-button" aria-pressed="@Pressed(EditorMode.Split)"
-                        @onclick="() => SetModeAsync(EditorMode.Split)">Split</button>
-                <button type="button" aria-pressed="@Pressed(EditorMode.Preview)"
-                        @onclick="() => SetModeAsync(EditorMode.Preview)">Preview</button>
-            </div>
-        </header>
+                    @* The view menu: Edit, Split or Preview. One small button showing
+                       the current view's icon; Ctrl+E (⌘E on a Mac) switches between
+                       Edit and Preview without it. *@
+                    <div class="mode-control">
+                        <button type="button" class="icon-button mode-button" @ref="modeButton"
+                                aria-haspopup="menu" aria-expanded="@(modeMenuOpen ? "true" : "false")"
+                                aria-label="@($"View: {ModeName}. Change view")" title="Change view"
+                                @onclick="ToggleModeMenu">
+                            <Icon Name="@ModeIcon" Class="mode-icon-wide" />
+                            @* Split looks like Edit on a narrow screen (there is no room
+                               for two sheets), so there the button shows Edit's icon. *@
+                            <Icon Name="@(Vault.EditorMode == EditorMode.Split ? "edit" : ModeIcon)" Class="mode-icon-narrow" />
+                        </button>
 
-        @if (message is not null)
-        {
-            <p class="note-message" role="alert">@message</p>
-        }
+                        @if (modeMenuOpen)
+                        {
+                            @* Invisible, over the whole window, under the menu: a click
+                               anywhere else lands on it and closes the menu. *@
+                            <div class="menu-backdrop" @onclick="CloseModeMenu"></div>
 
-        @if (otherVersion is not null)
-        {
-            <div class="conflict-banner" role="alert">
-                <span>This note was changed somewhere else while you were editing.</span>
-                <button type="button" @onclick="KeepMyVersionAsync">Keep my version</button>
-                <button type="button" @onclick="UseOtherVersionAsync">Use the other version</button>
-            </div>
-        }
+                            @* tabindex="-1": lets the menu take the focus (so it hears
+                               Escape and the arrow keys) without joining the Tab order. *@
+                            <div class="menu mode-menu" role="menu" aria-label="View" tabindex="-1"
+                                 @ref="modeMenu" @onkeydown="ModeMenuKeyDown">
+                                <button type="button" role="menuitemradio" class="menu-item mode-item-edit"
+                                        aria-checked="@Checked(EditorMode.Edit)" @onclick="() => ChooseModeAsync(EditorMode.Edit)">
+                                    <Icon Name="edit" /><span class="menu-label">Edit</span><Icon Name="check" Class="menu-check" />
+                                </button>
+                                <button type="button" role="menuitemradio" class="menu-item mode-item-split"
+                                        aria-checked="@Checked(EditorMode.Split)" @onclick="() => ChooseModeAsync(EditorMode.Split)">
+                                    <Icon Name="split" /><span class="menu-label">Split</span><Icon Name="check" Class="menu-check" />
+                                </button>
+                                <button type="button" role="menuitemradio" class="menu-item mode-item-preview"
+                                        aria-checked="@Checked(EditorMode.Preview)" @onclick="() => ChooseModeAsync(EditorMode.Preview)">
+                                    <Icon Name="preview" /><span class="menu-label">Preview</span><Icon Name="check" Class="menu-check" />
+                                </button>
+                                <p class="menu-note" aria-hidden="true">
+                                    <kbd><span class="kbd-other">Ctrl E</span><span class="kbd-mac">⌘E</span></kbd>
+                                    switches Edit and Preview
+                                </p>
+                            </div>
+                        }
+                    </div>
+                </div>
 
-        <div class="note-body @ModeClass">
-            @* CodeMirror builds the whole editor inside this div. Blazor only updates
-               what it rendered itself, and it renders nothing inside here, so it never
-               touches CodeMirror's content. Never put markup in this div. It is also
-               never removed (the view buttons only hide it with CSS): removing it would
-               throw the editor away, typing and undo history included. *@
-            <div class="editor-pane" @ref="editorElement"></div>
+                @if (message is not null)
+                {
+                    <p class="note-message" role="alert"><Icon Name="warning" /><span>@message</span></p>
+                }
 
-            @* MarkupString puts the string into the page as raw HTML, tags and all.
-               That is only safe because MarkdownRenderer has already removed anything
-               dangerous (scripts, javascript: links). Never do this with unchecked text. *@
-            <article class="preview-pane markdown-body" @ref="previewElement">@((MarkupString)previewHtml)</article>
+                @if (otherVersion is not null)
+                {
+                    <div class="conflict-banner" role="alert">
+                        <Icon Name="warning" />
+                        <span>This note was changed somewhere else while you were editing.</span>
+                        <button type="button" class="button" @onclick="KeepMyVersionAsync">Keep my version</button>
+                        <button type="button" class="button" @onclick="UseOtherVersionAsync">Use the other version</button>
+                    </div>
+                }
+
+                @* The part of the sheet that scrolls: title and text together, so
+                   the title goes up and away like the first line of a document.
+                   tabindex="-1": Ctrl+E into Preview puts the focus here, so the
+                   arrow and Page keys scroll the page. *@
+                <div class="sheet-scroll" tabindex="-1" @ref="scrollElement">
+                    @* @bind copies the field's text into titleDraft when it changes
+                       (Enter, or leaving the field), then @bind:after runs
+                       RenameAsync. @bind rather than value + @onchange so that putting
+                       the old title back really updates the box (see RenameAsync). *@
+                    <input class="note-title" @bind="titleDraft" @bind:after="RenameAsync"
+                           maxlength="@VaultName.MaxLength" autocomplete="off" aria-label="Note title" />
+
+                    @* CodeMirror builds the whole editor inside this div. Blazor only
+                       updates what it rendered itself, and it renders nothing inside
+                       here, so it never touches CodeMirror's content. Never put markup
+                       in this div. It is also never removed (Preview only hides it with
+                       CSS): removing it would throw the editor away, typing and undo
+                       history included. *@
+                    <div class="editor-pane" @ref="editorElement"></div>
+
+                    @if (Vault.EditorMode == EditorMode.Preview)
+                    {
+                        @* In Preview the rendered note takes the editor's place, under
+                           the title. MarkupString puts the string into the page as raw
+                           HTML, tags and all. That is only safe because MarkdownRenderer
+                           has already removed anything dangerous (scripts, javascript:
+                           links). Never do this with unchecked text. *@
+                        <article class="preview-pane markdown-body">@((MarkupString)previewHtml)</article>
+                    }
+                </div>
+            </section>
+
+            @if (Vault.EditorMode == EditorMode.Split)
+            {
+                @* Split: the preview on a sheet of its own, which scrolls by itself.
+                   (On a narrow screen there is no room, and the CSS hides it.) *@
+                <section class="sheet sheet-preview" aria-label="Preview">
+                    <div class="sheet-bar"><span class="sheet-label">Preview</span></div>
+                    <article class="preview-pane markdown-body sheet-scroll" tabindex="-1">@((MarkupString)previewHtml)</article>
+                </section>
+            }
         </div>
-
-        @* "Linked from (n)": the notes that link here. *@
-        <BacklinksPanel NoteId="NoteId" />
     </div>
 }
 
@@ -147,7 +224,8 @@ else
     // ----- The editor in the browser -----
 
     private ElementReference editorElement;
-    private ElementReference previewElement;
+    private ElementReference bodyElement;     // .note-body, which holds the sheets
+    private ElementReference scrollElement;   // the main sheet's scrolling part
     private IJSObjectReference? module;   // NoteEditor.razor.js
     private IJSObjectReference? editor;   // the object create() returns
     private DotNetObjectReference<NoteEditor>? dotNetRef;
@@ -161,6 +239,18 @@ else
     // page's elements are gone by then, so start-up stops instead of going on.
     private bool disposing;
 
+    // ----- The view menu -----
+
+    private bool modeMenuOpen;
+    private bool modeMenuWasOpen;   // at the previous render, to spot the one that opens it
+    private bool focusModeButton;   // after the menu closes from the keyboard or a choice
+    private ElementReference modeButton;
+    private ElementReference modeMenu;
+
+    // Set by Ctrl+E: after the next render, put the focus in the view it switched
+    // to (the editor, or the preview), so typing or scrolling carries on there.
+    private EditorMode? focusAfterRender;
+
     private string ModeClass => Vault.EditorMode switch
     {
         EditorMode.Edit => "mode-edit",
@@ -168,9 +258,18 @@ else
         _ => "mode-split",
     };
 
-    // aria-pressed needs the words "true" or "false". Given a bool, Blazor would
+    private string ModeName => Vault.EditorMode.ToString();
+
+    private string ModeIcon => Vault.EditorMode switch
+    {
+        EditorMode.Edit => "edit",
+        EditorMode.Preview => "preview",
+        _ => "split",
+    };
+
+    // aria-checked needs the words "true" or "false". Given a bool, Blazor would
     // write the attribute with no value for true and leave it out for false.
-    private string Pressed(EditorMode mode) => Vault.EditorMode == mode ? "true" : "false";
+    private string Checked(EditorMode mode) => Vault.EditorMode == mode ? "true" : "false";
 
     protected override async Task OnInitializedAsync()
     {
@@ -207,6 +306,41 @@ else
             editorStart = StartEditorAsync();
             await editorStart;
         }
+
+        // The view menu has just opened: focus its checked item, so the arrow
+        // keys, Enter and Escape work at once (see openMenu in the JavaScript).
+        var menuJustOpened = modeMenuOpen && !modeMenuWasOpen;
+        modeMenuWasOpen = modeMenuOpen;
+        try
+        {
+            if (menuJustOpened && module is not null)
+                await module.InvokeVoidAsync("openMenu", modeMenu);
+
+            // Closed by Escape or by choosing a view: the focus goes back to the
+            // button that opened it, as it does for any menu.
+            if (focusModeButton)
+            {
+                focusModeButton = false;
+                await modeButton.FocusAsync(preventScroll: true);
+            }
+
+            if (focusAfterRender is { } focusMode)
+            {
+                focusAfterRender = null;
+                if (focusMode == EditorMode.Preview)
+                    await scrollElement.FocusAsync(preventScroll: true);
+                else if (editor is not null)
+                    await editor.InvokeVoidAsync("focus");
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone.
+        }
+        catch (JSException)
+        {
+            // The element went away before the browser got the request.
+        }
     }
 
     private async Task StartEditorAsync()
@@ -223,9 +357,10 @@ else
 
             // Clicks on links in the preview that need special handling: links to
             // headings ("#tasks") and [[missing links]]; see the JavaScript for why.
-            // The preview element stays for the editor's whole life (the view buttons
-            // only hide it), so this is needed once.
-            await module.InvokeVoidAsync("handlePreviewLinks", previewElement, dotNetRef);
+            // The preview itself is drawn in a different place in Preview and in
+            // Split, so the listener goes on .note-body, which holds both and
+            // stays for the editor's whole life; this is needed once.
+            await module.InvokeVoidAsync("handlePreviewLinks", bodyElement, dotNetRef);
             if (disposing)
                 return;
 
@@ -575,6 +710,47 @@ else
         }
 
         Vault.EditorMode = mode;
+
+        // Remembered in this browser for next time (see EditorModeStore).
+        await EditorModeStore.SaveAsync(JS, mode);
+    }
+
+    // ----- The view menu -----
+
+    private void ToggleModeMenu() => modeMenuOpen = !modeMenuOpen;
+
+    // A click outside the menu. The focus stays wherever that click put it.
+    private void CloseModeMenu() => modeMenuOpen = false;
+
+    private void ModeMenuKeyDown(KeyboardEventArgs e)
+    {
+        // Tab leaves the menu, so it closes; Escape closes it and goes back to
+        // the button. (The arrow keys are handled in the browser: openMenu.)
+        if (e.Key is "Escape" or "Tab")
+        {
+            modeMenuOpen = false;
+            focusModeButton = e.Key == "Escape";
+        }
+    }
+
+    private async Task ChooseModeAsync(EditorMode mode)
+    {
+        modeMenuOpen = false;
+        focusModeButton = true;
+        await SetModeAsync(mode);
+    }
+
+    // Ctrl+E (⌘E on a Mac), pressed anywhere on the page while this note is
+    // open: Preview goes back to Edit; Edit goes to Preview, and so does Split
+    // (which looks like Edit on a phone, and shows the text being edited).
+    [JSInvokable]
+    public async Task ToggleViewFromKeyboard()
+    {
+        var next = Vault.EditorMode == EditorMode.Preview ? EditorMode.Edit : EditorMode.Preview;
+        modeMenuOpen = false;
+        await SetModeAsync(next);
+        focusAfterRender = next;
+        StateHasChanged();
     }
 
     // ----- Title -----

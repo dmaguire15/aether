@@ -1,41 +1,60 @@
-@* The slim bar under a note: "Linked from (3)", and when it is open, the notes
-   whose [[links]] point at this one. NoteEditor puts it under the editor and
-   preview, so it shows in every view and on phones.
+@* "Linked from": a small button in the note's top bar showing how many notes
+   link here, and, when it is pressed, a popover listing them.
+
+   It used to be a bar along the bottom of the note. A note no longer has a
+   bottom (the sheet runs off the bottom of the window, and grows as you type),
+   so it lives at the top, where the count is always in view. It is drawn out
+   when there is something to show (the count in the accent colour) and quiet
+   when there isn't.
 
    Another note gains or loses a link when its text is saved, so the list
-   reloads on VaultState's OnIndexChange signal. *@
+   reloads on VaultState's OnIndexChange signal, open or not. *@
 @implements IDisposable
 @inject LinkService Links
 @inject VaultState Vault
 
-<section class="backlinks @(Open ? "open" : "")" aria-label="Backlinks">
+<div class="backlinks @(Count > 0 ? "has-links" : "")">
     @* aria-expanded needs the words "true"/"false" (see TreeFolder). *@
-    <button type="button" class="backlinks-toggle"
-            aria-expanded="@(Open ? "true" : "false")"
-            @onclick="Toggle">
-        <span class="tree-chevron @(Open ? "open" : "")" aria-hidden="true">›</span>
-        <span>Linked from@(notes is null ? "" : $" ({notes.Count})")</span>
+    <button type="button" class="backlinks-toggle" @ref="toggle"
+            aria-haspopup="true" aria-expanded="@(open ? "true" : "false")"
+            title="@Tooltip" @onclick="Toggle">
+        <Icon Name="link" />
+        <span class="backlinks-label">Linked from@(notes is null ? "" : $" ({notes.Count})")</span>
+        @if (Count > 0)
+        {
+            <span class="backlinks-count" aria-hidden="true">@Count</span>
+        }
     </button>
 
-    @if (Open && notes is not null)
+    @if (open && notes is not null)
     {
-        @if (notes.Count == 0)
-        {
-            <p class="backlinks-empty">No other notes link here.</p>
-        }
-        else
-        {
-            <ul class="backlinks-list">
-                @foreach (var note in notes)
-                {
-                    <li @key="note.Id">
-                        <a class="backlinks-link" href="@MarkdownRenderer.NoteUrl(note.Id)">@note.Title</a>
-                    </li>
-                }
-            </ul>
-        }
+        @* As with the view menu: an invisible layer that closes the popover
+           when anything else is clicked. *@
+        <div class="menu-backdrop" @onclick="Close"></div>
+
+        <div class="menu backlinks-popover" role="dialog" aria-label="Linked from" tabindex="-1"
+             @ref="popover" @onkeydown="OnKeyDown">
+            <p class="menu-heading">Linked from</p>
+            @if (notes.Count == 0)
+            {
+                <p class="backlinks-empty">No other notes link here.</p>
+            }
+            else
+            {
+                <ul class="backlinks-list">
+                    @foreach (var note in notes)
+                    {
+                        <li @key="note.Id">
+                            <a class="menu-item backlinks-link" href="@MarkdownRenderer.NoteUrl(note.Id)">
+                                <Icon Name="note" /><span class="menu-label">@note.Title</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
     }
-</section>
+</div>
 
 @code {
     [Parameter, EditorRequired]
@@ -47,14 +66,51 @@
     // As in SidebarTags: only the newest of two overlapping loads counts.
     private int loadNumber;
 
-    // The user's own choice if they have made one this session, otherwise
-    // open exactly when there is something to show.
-    private bool Open => Vault.BacklinksOpen ?? notes is { Count: > 0 };
+    private bool open;
+    private bool wasOpen;
+    private bool focusToggle;
+    private ElementReference toggle;
+    private ElementReference popover;
+
+    private int Count => notes?.Count ?? 0;
+
+    private string Tooltip => Count switch
+    {
+        0 => "No other notes link here",
+        1 => "Linked from 1 note",
+        _ => $"Linked from {Count} notes",
+    };
 
     protected override async Task OnInitializedAsync()
     {
         Vault.OnIndexChange += OnIndexChanged;
         await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var justOpened = open && !wasOpen;
+        wasOpen = open;
+        try
+        {
+            // Into the popover when it opens, so Escape closes it and Tab goes
+            // through the links; back to the button when Escape closes it.
+            if (justOpened)
+                await popover.FocusAsync(preventScroll: true);
+            if (focusToggle)
+            {
+                focusToggle = false;
+                await toggle.FocusAsync(preventScroll: true);
+            }
+        }
+        catch (JSException)
+        {
+            // Closed again before the browser got the request.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone.
+        }
     }
 
     private void OnIndexChanged() => InvokeAsync(async () =>
@@ -74,5 +130,16 @@
             notes = found;
     }
 
-    private void Toggle() => Vault.BacklinksOpen = !Open;
+    private void Toggle() => open = !open;
+
+    private void Close() => open = false;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            open = false;
+            focusToggle = true;
+        }
+    }
 }

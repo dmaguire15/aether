@@ -58,18 +58,15 @@ public sealed class VaultState : IDisposable
     public bool Loaded { get; private set; }
 
     // How the note pane is split between editor and preview. Kept here so it
-    // stays the same when you move from one note to another.
-    public EditorMode EditorMode { get; set; } = EditorMode.Split;
+    // stays the same when you move from one note to another. Edit (the text
+    // alone) until the user picks another; the choice is also kept in the
+    // browser, and VaultLayout puts it back here when the app starts (see
+    // EditorModeStore).
+    public EditorMode EditorMode { get; set; } = EditorMode.Edit;
 
     // Whether the sidebar's Tags section is folded shut. Here rather than in
     // the sidebar so it lasts for the whole session.
     public bool TagsCollapsed { get; set; }
-
-    // Whether the "Linked from" bar under a note is open. Null until the user
-    // first opens or closes it; until then it opens by itself when the note
-    // has backlinks. Here because each note gets a fresh editor (and bar), and
-    // the choice should carry over from note to note.
-    public bool? BacklinksOpen { get; set; }
 
     // Raised after every reload. Like OnIndexChange, it can be raised while a
     // component is in the middle of something else (by another component, or
